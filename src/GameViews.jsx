@@ -1,5 +1,16 @@
 import { useEffect, useState } from 'react'
-import { useNightAudio } from './useNightAudio.js'
+import {
+  Eye,
+  EyeOff,
+  LogOut,
+  ShieldCheck,
+  SkipForward,
+  Volume2,
+  VolumeX,
+} from 'lucide-react'
+import './player-view.css'
+import { LEDGER_LETTERS, MISSION_CYCLE } from './tv/missions.js'
+import { TVMissionStage } from './tv/TVMissionStage.jsx'
 
 function useCountdown(game) {
   const [now, setNow] = useState(null)
@@ -12,7 +23,7 @@ function useCountdown(game) {
     0,
     Date.parse(game.phaseEndsAt) -
       Date.parse(game.serverTime) -
-      (now - game.receivedAt),
+      Math.max(0, now - game.receivedAt),
   )
   const seconds = Math.ceil(remaining / 1000)
   return `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`
@@ -23,36 +34,42 @@ function phaseMessage(game) {
     case 'lobby':
       return {
         title: 'Welcome to the game',
-        detail: 'Players and the host can join using the room code.',
+        detail:
+          'Players join with the room code. Set the number of traitors to start.',
       }
     case 'ready':
       return {
-        title: 'The mission awaits',
-        detail: 'The host will start the first mission.',
+        title: 'Roles are assigned',
+        detail: game.autoFlow
+          ? 'The first mission starts automatically.'
+          : 'Use Start next mission when everyone is ready.',
       }
     case 'mission':
       return {
         title: 'Mission in progress',
-        detail: 'Follow the host’s mission instructions.',
+        detail:
+          'Follow the briefing on this screen. The group runs the activity and agrees a score.',
       }
     case 'mission_complete':
       return {
         title: 'Mission complete',
-        detail: 'Wait for the host to start the round table.',
+        detail: game.autoFlow
+          ? 'The round table starts automatically.'
+          : 'Use Start round table when everyone is ready.',
       }
     case 'discussion':
       return {
         title: 'The round table',
-        detail: 'Discuss who should be banished.',
+        detail: 'Discuss who should be banished. The vote opens when the timer ends.',
       }
     case 'vote':
       return {
         title: 'Cast your vote',
-        detail: 'Choose who to banish on your phone.',
+        detail: `${game.received ?? 0} of ${game.eligible ?? 0} votes received. Choose who to banish on your phone.`,
       }
     case 'defense':
       return {
-        title: `${game.defender}, defend yourself`,
+        title: `${game.defender || 'The tied player'}, defend yourself`,
         detail: 'You have one minute to speak.',
       }
     case 'revote':
@@ -68,7 +85,9 @@ function phaseMessage(game) {
     case 'revealed':
       return {
         title: `${game.selectedPlayer} was a ${game.revealedRole === 'traitor' ? 'Traitor' : 'Faithful'}`,
-        detail: 'The host will begin the night.',
+        detail: game.autoFlow
+          ? 'The night begins automatically.'
+          : 'Use Let the night begin when everyone is ready.',
       }
     case 'night':
       return {
@@ -84,7 +103,17 @@ function phaseMessage(game) {
     case 'morning':
       return {
         title: 'An empty seat at breakfast',
-        detail: `A new day has dawned, but not everyone made it to breakfast. ${game.selectedPlayer} was murdered.`,
+        detail: `A new day has dawned, but not everyone made it to breakfast. ${game.selectedPlayer} was murdered.${game.autoFlow ? ' The next mission starts automatically.' : ''}`,
+      }
+    case 'finale':
+      return {
+        title:
+          game.winner === 'faithful'
+            ? 'The faithful win'
+            : game.winner === 'traitor'
+              ? 'The traitors win'
+              : 'The game is over',
+        detail: 'Leave to start a new game.',
       }
     default:
       return { title: 'Waiting for the game', detail: '' }
@@ -129,16 +158,128 @@ function GameAlert({ error, retry }) {
   )
 }
 
+function MissionSupplies() {
+  return (
+    <details className="tv-supplies">
+      <summary>Mission supplies</summary>
+      <div className="tv-supplies-list">
+        {MISSION_CYCLE.map((mission) => (
+          <section key={mission.id}>
+            <h3>{mission.title}</h3>
+            <ul>
+              {mission.materials.map((item) => (
+                <li key={item}>{item}</li>
+              ))}
+            </ul>
+          </section>
+        ))}
+        <section>
+          <h3>The House Ledger key</h3>
+          <p>Write one letter on each numbered card before play.</p>
+          <ul className="tv-ledger-key">
+            {Object.entries(LEDGER_LETTERS).map(([number, letter]) => (
+              <li key={number}>
+                <strong>{number}</strong> {letter}
+              </li>
+            ))}
+          </ul>
+        </section>
+      </div>
+    </details>
+  )
+}
+
 export function TVView({
   game,
   session,
   connection,
   connectionError,
   retry,
+  command,
+  startGame,
+  audio,
   leave,
 }) {
   const timer = useCountdown(game)
   const message = phaseMessage(game)
+  const maxTraitors = Math.max(1, Math.floor((game.players.length - 1) / 2))
+  const defaultTraitorCount = String(
+    Math.max(1, Math.min(game.traitorCount || 2, maxTraitors)),
+  )
+  const [traitorInput, setTraitorInput] = useState('')
+  const traitorCount = traitorInput === '' ? defaultTraitorCount : traitorInput
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const canControl = connection === 'connected' && !busy
+  const showMission = ['mission', 'mission_complete'].includes(game.phase)
+  const manualActions = []
+  if (game.autoFlow) {
+    const skipLabels = {
+      mission: 'Skip mission',
+      mission_complete: 'Start round table',
+      discussion: 'End the round table',
+      defense: 'Skip the defense timer',
+      blindfold: 'Skip the blindfold countdown',
+      revealed: 'Let the night begin',
+      morning: 'Continue',
+    }
+    if (skipLabels[game.phase])
+      manualActions.push({ action: 'skip', label: skipLabels[game.phase] })
+    if (game.phase === 'banishment')
+      manualActions.push({ action: 'reveal', label: 'Reveal the role now' })
+  } else {
+    if (['ready', 'morning'].includes(game.phase))
+      manualActions.push({ action: 'start_mission', label: 'Start next mission' })
+    if (game.phase === 'mission')
+      manualActions.push({ action: 'skip_mission', label: 'Skip mission' })
+    if (game.phase === 'mission_complete')
+      manualActions.push({
+        action: 'start_discussion',
+        label: 'Start round table',
+      })
+    if (game.phase === 'revealed')
+      manualActions.push({ action: 'start_night', label: 'Let the night begin' })
+    if (['discussion', 'defense', 'blindfold'].includes(game.phase))
+      manualActions.push({ action: 'skip', label: 'Skip the wait' })
+    if (game.phase === 'banishment')
+      manualActions.push({ action: 'reveal', label: 'Reveal the role now' })
+  }
+
+  async function run(action) {
+    setError('')
+    setBusy(true)
+    try {
+      await command(action)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function start() {
+    setError('')
+    const count = Number(traitorCount)
+    if (game.players.length < 3) {
+      setError('At least three players must join before the game can start.')
+      return
+    }
+    if (!Number.isInteger(count) || count < 1 || count > maxTraitors) {
+      setError(
+        'Choose at least one traitor and keep the faithful in the majority.',
+      )
+      return
+    }
+    setBusy(true)
+    try {
+      await startGame(count)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return (
     <main className="tv-view">
       <section className="tv-prompt">
@@ -147,144 +288,119 @@ export function TVView({
             Room code: <strong>{session.code}</strong> ·{' '}
             {connection === 'connected' ? 'Connected' : 'Reconnecting...'}
           </div>
-          <button className="leave-button" type="button" onClick={leave}>
-            Leave
-          </button>
-        </div>
-        <GameAlert error={connectionError} retry={retry} />
-        <div className="tv-message">
-          <h1>{message.title}</h1>
-          <p>{message.detail}</p>
-          {timer && (
-            <div className="game-timer" aria-label={`Time remaining ${timer}`}>
+          {showMission && timer && (
+            <div
+              className="game-timer tv-top-timer"
+              role="timer"
+              aria-label={`Time remaining ${timer}`}
+            >
               {timer}
             </div>
           )}
-        </div>
-      </section>
-      <aside className="tv-players">
-        <PlayerList players={game.players} />
-      </aside>
-    </main>
-  )
-}
-
-export function HostView({
-  game,
-  connection,
-  connectionError,
-  retry,
-  command,
-  leave,
-}) {
-  const [count, setCount] = useState(2)
-  const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
-  const timer = useCountdown(game)
-  const audio = useNightAudio(game)
-  const message = phaseMessage(game)
-  async function run(action, value) {
-    setError('')
-    setBusy(true)
-    try {
-      if (action === 'start_night') await audio.enable()
-      await command(action, value)
-    } catch (err) {
-      setError(err.message)
-    } finally {
-      setBusy(false)
-    }
-  }
-  return (
-    <main className="host-screen">
-      <div className="host-top">
-        <div className="host-header">
-          <span>
-            {connection === 'connected' ? 'Connected' : 'Reconnecting...'}
-          </span>
-          <button className="leave-button" type="button" onClick={leave}>
-            Leave
-          </button>
+          <div className="tv-top-actions">
+            <button
+              className="tv-sound"
+              type="button"
+              aria-pressed={audio.muted}
+              aria-label={audio.muted ? 'Unmute sound' : 'Mute sound'}
+              onClick={() => audio.toggle()}
+            >
+              {audio.muted ? <VolumeX /> : <Volume2 />}
+            </button>
+            <button className="leave-button" type="button" onClick={leave}>
+              Leave
+            </button>
+          </div>
         </div>
         <GameAlert error={connectionError} retry={retry} />
-      </div>
-      <div className="host-content">
-        <section className="host-main">
-          <h1>{message.title}</h1>
-          <p>{message.detail}</p>
-          {timer && <div className="game-timer">{timer}</div>}
-          {game.phase === 'lobby' && (
-            <div className="host-setup">
-              <label>
-                Number of traitors{' '}
-                <input
-                  type="number"
-                  min="1"
-                  max="15"
-                  value={count}
-                  onChange={(event) => setCount(event.target.value)}
-                />
-              </label>
-              <button
-                disabled={busy || connection !== 'connected'}
-                onClick={() => run('assign', String(count))}
+        {audio.error && (
+          <p className="tv-audio-error" role="status">
+            {audio.error}
+          </p>
+        )}
+        {error && (
+          <p className="game-error tv-action-error" role="alert">
+            {error}
+          </p>
+        )}
+        {showMission ? (
+          <TVMissionStage
+            phase={game.phase}
+            missionNumber={game.missionNumber}
+            seed={session.code}
+          />
+        ) : (
+          <div className="tv-message">
+            <h1>{message.title}</h1>
+            <p>{message.detail}</p>
+            {timer && (
+              <div
+                className="game-timer"
+                aria-label={`Time remaining ${timer}`}
               >
-                Assign roles
-              </button>
+                {timer}
+              </div>
+            )}
+            {game.phase === 'lobby' && (
+              <>
+                <div className="tv-setup">
+                  <h2>Set up the game</h2>
+                  <p>
+                    Choose the number of traitors, then start the game. Players
+                    join with the room code.
+                  </p>
+                  <label htmlFor="traitor-count">Number of traitors</label>
+                  <input
+                    id="traitor-count"
+                    type="number"
+                    min="1"
+                    max={maxTraitors}
+                    value={traitorCount}
+                    onChange={(event) => setTraitorInput(event.target.value)}
+                  />
+                  <button
+                    className="tv-start"
+                    type="button"
+                    disabled={!canControl || game.players.length < 3}
+                    onClick={start}
+                  >
+                    {busy ? 'Starting...' : 'Start game'}
+                  </button>
+                  <p className="tv-setup-note">
+                    {game.players.length < 3
+                      ? 'At least three players must join before the game can start.'
+                      : `${game.players.length} players joined.`}
+                  </p>
+                </div>
+                <MissionSupplies />
+              </>
+            )}
+          </div>
+        )}
+        {manualActions.length > 0 && (
+          <details className="tv-manual">
+            <summary>Manual controls</summary>
+            <p>Use these if the automatic loop waits.</p>
+            <div className="tv-controls">
+              {manualActions.map((item) => (
+                <button
+                  key={item.action}
+                  className="tv-control"
+                  type="button"
+                  disabled={!canControl}
+                  onClick={() => run(item.action)}
+                >
+                  {item.label}
+                </button>
+              ))}
             </div>
-          )}
-          {['ready', 'morning'].includes(game.phase) && (
-            <button
-              className="host-primary"
-              disabled={busy || connection !== 'connected'}
-              onClick={() => run('start_mission')}
-            >
-              Start next mission
-            </button>
-          )}
-          {game.phase === 'mission' && (
-            <button
-              className="host-primary"
-              disabled={busy || connection !== 'connected'}
-              onClick={() => run('skip_mission')}
-            >
-              Skip mission
-            </button>
-          )}
-          {game.phase === 'mission_complete' && (
-            <button
-              className="host-primary"
-              disabled={busy || connection !== 'connected'}
-              onClick={() => run('start_discussion')}
-            >
-              Start round table
-            </button>
-          )}
-          {game.phase === 'revealed' && (
-            <button
-              className="host-primary night-start"
-              disabled={busy || connection !== 'connected'}
-              onClick={() => run('start_night')}
-            >
-              {busy ? 'Preparing sounds...' : 'Let the night begin'}
-            </button>
-          )}
-          {game.phase === 'revealed' && (
-            <p>
-              Connect this device to the speaker and keep it awake for the night
-              sounds.
-            </p>
-          )}
-          {error && (
-            <p className="game-error" role="alert">
-              {error}
-            </p>
-          )}
-        </section>
-        <aside className="host-players">
-          <PlayerList players={game.players} />
-        </aside>
-      </div>
+          </details>
+        )}
+      </section>
+      <aside className="tv-players">
+        <h2 className="tv-players-title">Players</h2>
+        <PlayerList players={game.players} />
+      </aside>
     </main>
   )
 }
@@ -298,19 +414,30 @@ export function PlayerView({
   chooseNight,
   lockNight,
   reveal,
+  skipTimer,
+  canSkipTimer,
   leave,
 }) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const [roleVisible, setRoleVisible] = useState(false)
+  const [revealedPhase, setRevealedPhase] = useState(null)
+  const phaseKey = `${game.phase}:${game.version ?? game.round ?? ''}`
+  const roleVisible = revealedPhase === phaseKey
   useEffect(() => {
     function hideRole() {
-      if (document.hidden) setRoleVisible(false)
+      if (document.hidden) setRevealedPhase(null)
     }
     document.addEventListener('visibilitychange', hideRole)
     return () => document.removeEventListener('visibilitychange', hideRole)
   }, [])
+  const timer = useCountdown(game)
   const self = game.self
+  const statusLabel =
+    self.status === 'alive'
+      ? 'Alive'
+      : self.status === 'killed'
+        ? 'Killed'
+        : 'Banished'
   const isTraitorNight =
     game.phase === 'night' && self.role === 'traitor' && self.status === 'alive'
   const ballot =
@@ -347,7 +474,7 @@ export function PlayerView({
       setBusy(false)
     }
   }
-  let instruction = 'Look at the TV and wait for the host.'
+  let instruction = 'Look at the TV for the next cue.'
   if (game.isSelected)
     instruction = 'You have been chosen for banishment. Please stand.'
   else if (self.status !== 'alive')
@@ -359,7 +486,7 @@ export function PlayerView({
     instruction = 'Look at the TV for mission instructions.'
   else if (game.phase === 'mission_complete')
     instruction =
-      'The mission is complete. Wait for the host to start the round table.'
+      'The mission is complete. The TV will show when the round table begins.'
   else if (game.phase === 'discussion')
     instruction = 'Discuss who should be banished. Watch the TV for the timer.'
   else if (game.phase === 'defense')
@@ -383,69 +510,99 @@ export function PlayerView({
   else if (game.phase === 'banishment')
     instruction = 'Look at the TV and wait for the role reveal.'
   return (
-    <main className="player-screen">
-      <div className="player-top">
-        <span>
+    <main className="player-screen pv-screen">
+      <header className="pv-top">
+        <span
+          className={`pv-connection pv-connection-${connection === 'connected' ? 'online' : 'offline'}`}
+        >
+          <span className="pv-connection-dot" aria-hidden="true" />
           {connection === 'connected' ? 'Connected' : 'Reconnecting...'}
         </span>
-        <button onClick={leave}>Leave</button>
-      </div>
+        <button className="pv-leave" type="button" onClick={leave}>
+          <LogOut aria-hidden="true" size={16} strokeWidth={2} />
+          Leave
+        </button>
+      </header>
       <GameAlert error={connectionError} retry={retry} />
-      <div className="player-summary">
-        <h1>{self.name}</h1>
-        <p>Status: {self.status}</p>
+      <section className="pv-card pv-identity">
+        <div className="pv-identity-text">
+          <h1>{self.name}</h1>
+          <span className={`pv-status pv-status-${self.status}`}>
+            <span className="pv-visually-hidden">Status: </span>
+            {statusLabel}
+          </span>
+        </div>
         {self.role && (
           <button
-            className="role-toggle"
-            onClick={() => setRoleVisible((visible) => !visible)}
+            className="pv-role-toggle"
+            type="button"
+            onClick={() => setRevealedPhase(roleVisible ? null : phaseKey)}
             aria-expanded={roleVisible}
           >
+            {roleVisible ? (
+              <EyeOff aria-hidden="true" size={18} strokeWidth={2} />
+            ) : (
+              <Eye aria-hidden="true" size={18} strokeWidth={2} />
+            )}
             {roleVisible ? 'Hide my role' : 'Show my role'}
           </button>
         )}
-        {self.role && roleVisible && (
-          <p>Your role: {self.role === 'traitor' ? 'Traitor' : 'Faithful'}</p>
-        )}
-        {roleVisible &&
-          self.role === 'traitor' &&
-          game.fellowTraitors.length > 0 && (
-            <p>Other traitors: {game.fellowTraitors.join(', ')}</p>
-          )}
-      </div>
-      <div className="player-instruction" role="status">
-        {instruction}
-      </div>
+      </section>
+      {self.role && roleVisible && (
+        <section className={`pv-card pv-role-reveal pv-role-${self.role}`}>
+          <span className="pv-seal" aria-hidden="true">
+            {self.role === 'traitor' ? 'T' : 'F'}
+          </span>
+          <div className="pv-role-copy">
+            <p className="pv-role-line">
+              Your role: {self.role === 'traitor' ? 'Traitor' : 'Faithful'}
+            </p>
+            {self.role === 'traitor' && game.fellowTraitors.length > 0 && (
+              <p className="pv-role-help">
+                Other traitors: {game.fellowTraitors.join(', ')}
+              </p>
+            )}
+          </div>
+        </section>
+      )}
+      <section className="pv-instruction" role="status" aria-live="polite">
+        <p>{instruction}</p>
+      </section>
       {game.isSelected && (
-        <div className="private-prompt">
+        <section className="pv-private">
           <strong>Private prompt. Do not read this aloud.</strong>
-          <p>
-            The room is silent. Take a moment, look around, and let the suspense
-            build. When you are ready, reveal your true allegiance.
-          </p>
+          <p>Take a moment. When you are ready, reveal your true allegiance.</p>
           <button
+            className="pv-reveal"
+            type="button"
             disabled={busy || connection !== 'connected'}
             onClick={() => act(reveal)}
           >
+            <ShieldCheck aria-hidden="true" size={18} strokeWidth={2} />
             Reveal my role
           </button>
-        </div>
+        </section>
       )}
       {isTraitorNight && (
-        <div className="night-choices">
+        <section className="pv-card pv-night">
           <h2>Traitor choices</h2>
-          {traitorNames.map((name) => {
-            const choice = choices.find((item) => item.name === name)
-            return (
-              <p key={name}>
-                {name}:{' '}
-                {choice
-                  ? `${choice.targetName}${choice.locked ? ' (locked)' : ''}`
-                  : 'Choosing...'}
-              </p>
-            )
-          })}
+          <div className="pv-choice-list">
+            {traitorNames.map((name) => {
+              const choice = choices.find((item) => item.name === name)
+              return (
+                <p key={name} className="pv-choice">
+                  {name}:{' '}
+                  {choice
+                    ? `${choice.targetName}${choice.locked ? ' (locked)' : ''}`
+                    : 'Choosing...'}
+                </p>
+              )
+            })}
+          </div>
           {ownChoice && (
             <button
+              className="pv-lock"
+              type="button"
               disabled={
                 busy ||
                 connection !== 'connected' ||
@@ -458,35 +615,82 @@ export function PlayerView({
             </button>
           )}
           {ownChoice && !allAgree && (
-            <p>All traitors must choose the same victim before locking in.</p>
+            <p className="pv-helper">
+              All traitors must choose the same victim before locking in.
+            </p>
           )}
-        </div>
+        </section>
       )}
       {error && (
-        <p className="game-error" role="alert">
+        <p className="game-error pv-error" role="alert">
           {error}
         </p>
       )}
       {(ballot || (isTraitorNight && !game.nightLocked)) && (
-        <div className="player-targets">
-          {targets.map((player, index) => (
-            <button
-              key={player.id}
-              className={`round-color-${index % 4}`}
-              aria-pressed={isTraitorNight && ownChoice?.targetId === player.id}
-              disabled={
-                busy ||
-                connection !== 'connected' ||
-                (isTraitorNight && anyLocked)
-              }
-              onClick={() =>
-                act(isTraitorNight ? chooseNight : vote, player.id)
-              }
-            >
-              {player.name}
-            </button>
-          ))}
-        </div>
+        <section
+          className="pv-ballot"
+          aria-label={isTraitorNight ? 'Choose a victim' : 'Cast your vote'}
+        >
+          <div className="pv-targets">
+            {targets.map((player) => (
+              <button
+                key={player.id}
+                className="pv-target"
+                type="button"
+                aria-pressed={
+                  isTraitorNight
+                    ? ownChoice?.targetId === player.id
+                    : undefined
+                }
+                disabled={
+                  busy ||
+                  connection !== 'connected' ||
+                  (isTraitorNight && anyLocked)
+                }
+                onClick={() =>
+                  act(isTraitorNight ? chooseNight : vote, player.id)
+                }
+              >
+                <span className="pv-target-initial" aria-hidden="true">
+                  {player.name.slice(0, 1).toUpperCase()}
+                </span>
+                <span className="pv-target-name">{player.name}</span>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+      {(timer || (skipTimer && canSkipTimer)) && (
+        <footer className="pv-footer">
+          <div className="pv-skip-row">
+            {timer && (
+              <span
+                className="pv-timer"
+                role="timer"
+                aria-label={`Time remaining ${timer}`}
+              >
+                {timer}
+              </span>
+            )}
+            {skipTimer && canSkipTimer && (
+              <button
+                className="pv-skip"
+                type="button"
+                disabled={busy || connection !== 'connected'}
+                onClick={() => act(skipTimer)}
+                aria-describedby="pv-skip-note"
+              >
+                <SkipForward aria-hidden="true" size={16} strokeWidth={2} />
+                Skip timer
+              </button>
+            )}
+          </div>
+          {skipTimer && canSkipTimer && (
+            <p id="pv-skip-note" className="pv-skip-note">
+              Ends this timer for everyone.
+            </p>
+          )}
+        </footer>
       )}
     </main>
   )

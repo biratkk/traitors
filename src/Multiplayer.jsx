@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ArrowLeft, Monitor, Users, Crown } from 'lucide-react'
-import { HostView, PlayerView, TVView } from './GameViews.jsx'
+import { ArrowLeft, Monitor, Users } from 'lucide-react'
+import { PlayerView, TVView } from './GameViews.jsx'
 import { supabase } from './lib/supabase.js'
+import { useTvMissionAudio } from './tv/useTvMissionAudio.js'
 import './multiplayer.css'
 
 async function rpc(name, args = {}, signal = null) {
@@ -13,7 +14,7 @@ async function rpc(name, args = {}, signal = null) {
   return data
 }
 
-function Entry({ onJoin }) {
+function Entry({ onJoin, onActivateAudio }) {
   const [kind, setKind] = useState('')
   const [code, setCode] = useState('')
   const [name, setName] = useState('')
@@ -89,9 +90,20 @@ function Entry({ onJoin }) {
     }
   }
 
-  async function submit(event) {
+  async function submitPlayer(event) {
     event.preventDefault()
     await enter('join')
+  }
+
+  async function submitTv(event) {
+    event.preventDefault()
+    onActivateAudio()
+    await enter('join')
+  }
+
+  function createTvGame() {
+    onActivateAudio()
+    enter('create')
   }
 
   if (!kind)
@@ -99,13 +111,6 @@ function Entry({ onJoin }) {
       <main className="entry-screen">
         <h1>I am...</h1>
         <div className="role-grid">
-          <button
-            className="role-card role-host"
-            onClick={() => setKind('host')}
-          >
-            <Crown />
-            <span>Host</span>
-          </button>
           <button className="role-card role-tv" onClick={() => setKind('tv')}>
             <Monitor />
             <span>TV</span>
@@ -118,6 +123,9 @@ function Entry({ onJoin }) {
             <span>Player</span>
           </button>
         </div>
+        <p className="entry-note">
+          The TV runs the game. Players join with the room code.
+        </p>
       </main>
     )
 
@@ -136,8 +144,8 @@ function Entry({ onJoin }) {
         <section className="tv-entry">
           <h1>Start or rejoin a game</h1>
           <p>
-            Create a new game on the TV, or rejoin an existing game with its
-            room code.
+            Create a new game on this screen, or rejoin an existing game with
+            its room code.
           </p>
           {error && (
             <p className="game-error" role="alert">
@@ -148,11 +156,11 @@ function Entry({ onJoin }) {
             className="join-submit"
             type="button"
             disabled={busy}
-            onClick={() => enter('create')}
+            onClick={createTvGame}
           >
             {busy ? 'Connecting...' : 'Create game'}
           </button>
-          <form className="join-form" onSubmit={submit}>
+          <form className="join-form" onSubmit={submitTv}>
             <h2>Rejoin an existing game</h2>
             <label htmlFor="room-code">Room code</label>
             <input
@@ -177,8 +185,8 @@ function Entry({ onJoin }) {
       <button className="round-back" onClick={back}>
         <ArrowLeft size={20} /> Back
       </button>
-      <form className="join-form" onSubmit={submit}>
-        <h1>{kind === 'host' ? 'Join as host' : 'Join as a player'}</h1>
+      <form className="join-form" onSubmit={submitPlayer}>
+        <h1>Join as a player</h1>
         <label htmlFor="room-code">Room code</label>
         <input
           id="room-code"
@@ -189,19 +197,15 @@ function Entry({ onJoin }) {
           maxLength={6}
           required
         />
-        {kind === 'player' && (
-          <>
-            <label htmlFor="join-name">Your name</label>
-            <input
-              id="join-name"
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-              maxLength={24}
-              autoComplete="name"
-              required
-            />
-          </>
-        )}
+        <label htmlFor="join-name">Your name</label>
+        <input
+          id="join-name"
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+          maxLength={24}
+          autoComplete="name"
+          required
+        />
         {error && (
           <p className="game-error" role="alert">
             {error}
@@ -224,6 +228,7 @@ export default function Multiplayer() {
   const requestSequence = useRef(0)
   const refreshInFlight = useRef(false)
   const refreshController = useRef(null)
+  const audio = useTvMissionAudio(session?.kind === 'tv' ? game : null)
 
   const refresh = useCallback(async () => {
     if (
@@ -231,7 +236,7 @@ export default function Multiplayer() {
       refreshInFlight.current ||
       sessionRef.current !== session
     )
-      return
+      return null
     refreshInFlight.current = true
     const request = ++requestSequence.current
     const controller = new AbortController()
@@ -264,6 +269,7 @@ export default function Multiplayer() {
         setConnection('connected')
         setError('')
       }
+      return result
     } catch (err) {
       if (
         request === requestSequence.current &&
@@ -272,6 +278,7 @@ export default function Multiplayer() {
         setConnection('disconnected')
         setError(err.message)
       }
+      return null
     } finally {
       clearTimeout(timeout)
       if (refreshController.current === controller)
@@ -314,6 +321,7 @@ export default function Multiplayer() {
   }
   function leave() {
     resetRequests()
+    audio.stop()
     sessionRef.current = null
     setSession(null)
     setGame(null)
@@ -321,13 +329,25 @@ export default function Multiplayer() {
     setError('')
   }
   async function command(action, value = null) {
-    await rpc('game2_command', {
+    const result = await rpc('game2_control', {
       code_input: session.code,
       token_input: session.token,
       command_input: action,
       value_input: value,
+      expected_phase: game?.phase ?? null,
+      expected_version: game?.version ?? null,
     })
+    if (result?.stale) {
+      await refresh()
+      return result
+    }
+    if (result?.applied === false)
+      throw new Error(result.reason || 'That control is not available now.')
     await refresh()
+    return result
+  }
+  async function startGame(count) {
+    await command('start_game', String(count))
   }
   async function vote(target) {
     await rpc('game2_vote', {
@@ -337,7 +357,7 @@ export default function Multiplayer() {
     })
     await refresh()
   }
-  if (!session) return <Entry onJoin={join} />
+  if (!session) return <Entry onJoin={join} onActivateAudio={audio.enable} />
   if (!game)
     return (
       <main className="entry-screen">
@@ -374,6 +394,26 @@ export default function Multiplayer() {
     })
     await refresh()
   }
+  async function skipTimer() {
+    const result = await rpc('game2_player_skip', {
+      code_input: session.code,
+      name_input: session.name,
+      expected_phase: game?.phase ?? null,
+      expected_version: game?.version ?? null,
+    })
+    if (result?.stale) {
+      await refresh()
+      return
+    }
+    if (result?.applied === false)
+      throw new Error(result.reason || 'The timer cannot be skipped now.')
+    await refresh()
+  }
+  const playerCanSkipTimer =
+    game.self?.status === 'alive' &&
+    (typeof game.canSkipTimer === 'boolean'
+      ? game.canSkipTimer
+      : ['mission', 'discussion'].includes(game.phase))
   if (session.kind === 'player')
     return (
       <PlayerView
@@ -385,27 +425,21 @@ export default function Multiplayer() {
         chooseNight={chooseNight}
         lockNight={lockNight}
         reveal={reveal}
-        leave={leave}
-      />
-    )
-  if (session.kind === 'tv')
-    return (
-      <TVView
-        game={game}
-        session={session}
-        connection={connection}
-        connectionError={error}
-        retry={refresh}
+        skipTimer={skipTimer}
+        canSkipTimer={playerCanSkipTimer}
         leave={leave}
       />
     )
   return (
-    <HostView
+    <TVView
       game={game}
+      session={session}
       connection={connection}
       connectionError={error}
       retry={refresh}
       command={command}
+      startGame={startGame}
+      audio={audio}
       leave={leave}
     />
   )

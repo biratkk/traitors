@@ -33,3 +33,6 @@ supabase/.temp/
 .env
 .env.*
 !.env.example
+
+# Playwright shared-game build
+/dist-e2e*/
