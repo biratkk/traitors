@@ -12,7 +12,7 @@ export default defineConfig({
       manifest: {
         name: 'The Traitors Dashboard',
         short_name: 'Traitors',
-        description: 'A host dashboard for a Traitors-style party game.',
+        description: 'A shared TV and phone game for a Traitors-style party.',
         theme_color: '#151820',
         background_color: '#151820',
         display: 'standalone',

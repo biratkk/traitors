@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test'
+import { installFakeAudio } from './support/game-mocks.js'
 
 test.use({ serviceWorkers: 'block' })
 
@@ -10,14 +11,14 @@ const players = [
 ]
 
 async function joinThroughUi(page, kind) {
-  const role = kind === 'tv' ? 'TV' : kind === 'host' ? 'Host' : 'Player'
+  const role = kind === 'tv' ? 'TV' : 'Player'
   await page.getByRole('button', { name: role, exact: true }).click()
   if (kind === 'tv') {
     await page.getByRole('button', { name: 'Create game' }).click()
     return
   }
   await page.getByLabel('Room code').fill('ABC123')
-  if (kind === 'player') await page.getByLabel('Your name').fill('Charlie')
+  await page.getByLabel('Your name').fill('Charlie')
   await page.getByRole('button', { name: 'Join game' }).click()
 }
 
@@ -98,11 +99,18 @@ function baseState(phase) {
     phaseEndsAt: null,
     selectedPlayer: null,
     revealedRole: null,
+    defender: null,
     self: { id: 'c', name: 'Charlie', status: 'alive', role: 'traitor' },
     fellowTraitors: ['Dana'],
     voted: false,
     nightChoices: [],
     nightLocked: false,
+    version: 1,
+    missionNumber: 0,
+    traitorCount: 2,
+    autoFlow: false,
+    winner: null,
+    canSkipTimer: ['mission', 'discussion'].includes(phase),
   }
 }
 
@@ -117,8 +125,9 @@ test('TV displays the current prompt and player status without game controls', a
     page.getByRole('heading', { name: 'Alice, defend yourself' }),
   ).toBeVisible()
   await expect(page.locator('.game-timer')).toBeVisible()
-  await expect(page.getByRole('button')).toHaveCount(1)
+  await expect(page.getByRole('group', { name: 'TV sound' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Leave' })).toBeVisible()
+  await expect(page.getByText(/Your role:/)).toHaveCount(0)
   await expect(page.getByText('Room code:')).toBeVisible()
   await expect(page.locator('.status-card')).toHaveCount(4)
   const sizes = await page.evaluate(() => ({
@@ -220,71 +229,21 @@ test('traitors see each other’s choices and lock only after agreement', async 
   })
 })
 
-test('host starts a night mix, plays the knife, fades it, and plays birds', async ({
-  page,
-}) => {
+test('the TV plays a local cue when the phase changes', async ({ page }) => {
+  await installFakeAudio(page)
   const state = baseState('revealed')
   state.selectedPlayer = 'Alice'
   state.revealedRole = 'faithful'
-  await page.addInitScript(() => {
-    window.audioEvents = []
-    class FakeAudioContext {
-      state = 'running'
-      currentTime = 100
-      destination = {}
-      resume() {
-        return Promise.resolve()
-      }
-      close() {
-        return Promise.resolve()
-      }
-      decodeAudioData() {
-        return Promise.resolve({})
-      }
-      createBufferSource() {
-        return {
-          connect() {},
-          disconnect() {},
-          start() {
-            window.audioEvents.push('start')
-          },
-          stop() {
-            window.audioEvents.push('stop')
-          },
-        }
-      }
-      createGain() {
-        return {
-          connect() {},
-          disconnect() {},
-          gain: {
-            value: 1,
-            cancelScheduledValues() {},
-            setValueAtTime(value, time) {
-              window.audioEvents.push(['set', value, time])
-            },
-            linearRampToValueAtTime(value, time) {
-              window.audioEvents.push(['ramp', value, time])
-            },
-          },
-        }
-      }
-    }
-    window.AudioContext = FakeAudioContext
-  })
-  const requested = []
-  await page.route('**/sounds/**', async (route) => {
-    requested.push(route.request().url())
-    await route.fulfill({ status: 200, body: 'audio' })
-  })
-  await mockGame(page, 'host', state, (method, body) => {
-    if (method === 'game2_command' && body.command_input === 'start_night')
-      state.phase = 'night'
-  })
+  await mockGame(page, 'tv', state)
   await expect(
-    page.getByRole('button', { name: 'Let the night begin' }),
+    page.getByRole('heading', { name: 'Alice was a Faithful' }),
   ).toBeVisible()
-  await page.getByRole('button', { name: 'Let the night begin' }).click()
+  const armed = await page.evaluate(
+    () => window.audioEvents.filter((event) => event === 'start').length,
+  )
+  expect(armed).toBeGreaterThan(0)
+
+  state.phase = 'night'
   await expect(
     page.getByRole('heading', { name: 'Night has fallen' }),
   ).toBeVisible({ timeout: 10_000 })
@@ -294,51 +253,23 @@ test('host starts a night mix, plays the knife, fades it, and plays birds', asyn
         () => window.audioEvents.filter((event) => event === 'start').length,
       ),
     )
-    .toBe(3)
-  expect(requested.some((url) => url.includes('2658.wav'))).toBeTruthy()
-  expect(requested.some((url) => url.includes('2152.mp3'))).toBeTruthy()
-  state.phase = 'blindfold'
-  state.phaseEndsAt = new Date(Date.now() + 40_000).toISOString()
-  await expect(
-    page.getByRole('heading', { name: 'Traitors, cover your eyes' }),
-  ).toBeVisible({ timeout: 10_000 })
-  await expect
-    .poll(() =>
-      page.evaluate(
-        () => window.audioEvents.filter((event) => event === 'start').length,
-      ),
-    )
-    .toBe(4)
-  await expect
-    .poll(() =>
-      page.evaluate(
-        () =>
-          window.audioEvents.filter(
-            (event) => Array.isArray(event) && event[0] === 'ramp',
-          ).length,
-      ),
-    )
-    .toBe(3)
-  state.phase = 'morning'
-  state.phaseEndsAt = null
-  state.selectedPlayer = 'Bob'
-  await expect(
-    page.getByRole('heading', { name: 'An empty seat at breakfast' }),
-  ).toBeVisible({ timeout: 10_000 })
-  await expect
-    .poll(() =>
-      page.evaluate(
-        () => window.audioEvents.filter((event) => event === 'start').length,
-      ),
-    )
-    .toBe(5)
+    .toBeGreaterThan(armed)
+
+  const sound = page.getByRole('button', {
+    name: 'TV sound',
+    exact: true,
+  })
+  const before = await sound.getAttribute('aria-pressed')
+  await sound.click()
+  await expect(sound).not.toHaveAttribute('aria-pressed', before)
 })
 
-test('host starts the round table after the mission', async ({ page }) => {
+test('the TV starts the round table after the mission', async ({ page }) => {
   const state = baseState('mission_complete')
-  await mockGame(page, 'host', state, (method, body) => {
+  state.missionNumber = 1
+  await mockGame(page, 'tv', state, (method, body) => {
     if (
-      method === 'game2_command' &&
+      method === 'game2_control' &&
       body.command_input === 'start_discussion'
     ) {
       state.phase = 'discussion'
@@ -346,9 +277,15 @@ test('host starts the round table after the mission', async ({ page }) => {
     }
   })
   await expect(
-    page.getByRole('heading', { name: 'Mission complete' }),
+    page.getByRole('heading', { name: 'Challenge', exact: true }),
+  ).toBeVisible()
+  await expect(
+    page.getByRole('img', { name: /Four by four colour pattern/ }),
   ).toBeVisible()
   await expect(page.locator('.game-timer')).toHaveCount(0)
+  await page.locator('details.tv-manual').evaluate((element) => {
+    element.open = true
+  })
   await expect(
     page.getByRole('button', { name: 'Start round table' }),
   ).toBeVisible()
@@ -375,7 +312,7 @@ test('an old saved identity does not skip the landing screen', async ({
   await expect(page.getByRole('heading', { name: 'I am...' })).toBeVisible()
   await joinThroughUi(page, 'player')
   await expect(
-    page.getByText('Look at the TV and wait for the host.'),
+    page.getByText('Look at the TV for the next cue.'),
   ).toBeVisible()
 })
 
@@ -384,13 +321,13 @@ test('a reload returns to the landing screen and the player joins again', async 
 }) => {
   await mockGame(page, 'player', baseState('ready'))
   await expect(
-    page.getByText('Look at the TV and wait for the host.'),
+    page.getByText('Look at the TV for the next cue.'),
   ).toBeVisible()
   await page.reload()
   await expect(page.getByRole('heading', { name: 'I am...' })).toBeVisible()
   await joinThroughUi(page, 'player')
   await expect(
-    page.getByText('Look at the TV and wait for the host.'),
+    page.getByText('Look at the TV for the next cue.'),
   ).toBeVisible()
 })
 
@@ -398,21 +335,21 @@ test('tabs in one browser context choose independent roles', async ({
   browser,
 }) => {
   const context = await browser.newContext({
-    baseURL: 'http://127.0.0.1:4173',
+    baseURL: test.info().project.use.baseURL,
     serviceWorkers: 'block',
   })
   try {
-    const host = await context.newPage()
+    const tv = await context.newPage()
     const player = await context.newPage()
-    await mockGame(host, 'host', baseState('lobby'))
+    await mockGame(tv, 'tv', baseState('lobby'))
     await mockGame(player, 'player', baseState('lobby'))
     await expect(
-      host.getByRole('button', { name: 'Assign roles' }),
+      tv.getByRole('button', { name: 'Start game' }),
     ).toBeVisible()
     await expect(
-      player.getByText('Look at the TV and wait for the host.'),
+      player.getByText('Look at the TV for the next cue.'),
     ).toBeVisible()
-    await expect(host.getByRole('button', { name: 'Leave' })).toBeVisible()
+    await expect(tv.getByRole('button', { name: 'Leave' })).toBeVisible()
     await expect(player.getByRole('button', { name: 'Leave' })).toBeVisible()
   } finally {
     await context.close()
@@ -438,7 +375,7 @@ test('an expired room code shows a join error and can be retried', async ({
   await page.getByLabel('Room code').fill('ABC123')
   await page.getByRole('button', { name: 'Join game' }).click()
   await expect(
-    page.getByText('Look at the TV and wait for the host.'),
+    page.getByText('Look at the TV for the next cue.'),
   ).toBeVisible()
 })
 
@@ -446,11 +383,11 @@ test('a terminal polling expiry is visible with leave and no retry', async ({
   page,
 }) => {
   let pollingError = ''
-  await mockGame(page, 'host', baseState('ready'), () => {}, {
+  await mockGame(page, 'tv', baseState('ready'), () => {}, {
     stateError: () => pollingError,
   })
   await expect(
-    page.getByRole('heading', { name: 'The mission awaits' }),
+    page.getByRole('heading', { name: 'Roles are assigned' }),
   ).toBeVisible()
   pollingError = 'This game has expired. Create a new game.'
   await expect(page.getByRole('alert')).toContainText('This game has expired', {
@@ -466,11 +403,11 @@ test('a transient polling error retries and clears the alert', async ({
   page,
 }) => {
   let pollingError = ''
-  await mockGame(page, 'host', baseState('ready'), () => {}, {
+  await mockGame(page, 'tv', baseState('ready'), () => {}, {
     stateError: () => pollingError,
   })
   await expect(
-    page.getByRole('heading', { name: 'The mission awaits' }),
+    page.getByRole('heading', { name: 'Roles are assigned' }),
   ).toBeVisible()
   pollingError = 'Connection timed out. Check the connection and try again.'
   await expect(page.getByRole('alert')).toContainText('Connection timed out', {
@@ -480,7 +417,7 @@ test('a transient polling error retries and clears the alert', async ({
   await page.getByRole('button', { name: 'Try again' }).click()
   await expect(page.getByRole('alert')).toHaveCount(0)
   await expect(
-    page.getByRole('heading', { name: 'The mission awaits' }),
+    page.getByRole('heading', { name: 'Roles are assigned' }),
   ).toBeVisible()
 })
 
@@ -562,7 +499,7 @@ test('a join timeout shows an actionable error and can be retried', async ({
   })
   await page.getByRole('button', { name: 'Join game' }).click()
   await expect(
-    page.getByText('Look at the TV and wait for the host.'),
+    page.getByText('Look at the TV for the next cue.'),
   ).toBeVisible()
 })
 
@@ -584,7 +521,7 @@ test('a late state poll cannot overwrite after Leave and rejoin', async ({
     },
   })
   await expect(
-    page.getByText('Look at the TV and wait for the host.'),
+    page.getByText('Look at the TV for the next cue.'),
   ).toBeVisible()
 
   delayNextState = true
@@ -604,7 +541,7 @@ test('a late state poll cannot overwrite after Leave and rejoin', async ({
     page.getByText('Discuss who should be banished. Watch the TV for the timer.'),
   ).toBeVisible()
   await expect(
-    page.getByText('Look at the TV and wait for the host.'),
+    page.getByText('Look at the TV for the next cue.'),
   ).toHaveCount(0)
 })
 
@@ -625,11 +562,11 @@ test('a player rejoins with the same vote after reload', async ({ page }) => {
   ).toBeVisible()
 })
 
-test('host and TV screens do not render secret roles from state', async ({
+test('TV and player screens hide roles until a player asks for their own', async ({
   browser,
 }) => {
   const context = await browser.newContext({
-    baseURL: 'http://127.0.0.1:4173',
+    baseURL: test.info().project.use.baseURL,
     serviceWorkers: 'block',
   })
   try {
@@ -638,20 +575,18 @@ test('host and TV screens do not render secret roles from state', async ({
       ...player,
       role: index < 2 ? 'traitor' : 'faithful',
     }))
-    const host = await context.newPage()
     const tv = await context.newPage()
-    await mockGame(host, 'host', state)
+    const player = await context.newPage()
     await mockGame(tv, 'tv', state)
+    await mockGame(player, 'player', state)
     await expect(
-      host.getByRole('heading', { name: 'The mission awaits' }),
+      tv.getByRole('heading', { name: 'Roles are assigned' }),
     ).toBeVisible()
     await expect(
-      tv.getByRole('heading', { name: 'The mission awaits' }),
+      player.getByText('Look at the TV for the next cue.'),
     ).toBeVisible()
-    await expect(
-      host.getByText(/Your role:|Traitor|Faithful/),
-    ).toHaveCount(0)
     await expect(tv.getByText(/Your role:|Traitor|Faithful/)).toHaveCount(0)
+    await expect(player.getByText(/Your role:/)).toHaveCount(0)
   } finally {
     await context.close()
   }

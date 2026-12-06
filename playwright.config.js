@@ -1,17 +1,14 @@
 import { defineConfig, devices } from '@playwright/test'
-import { loadEnv } from 'vite'
 
-const localEnv = loadEnv('production', process.cwd(), 'VITE_SUPABASE_')
-if (!process.env.VITE_SUPABASE_URL && localEnv.VITE_SUPABASE_URL) {
-  process.env.VITE_SUPABASE_URL = localEnv.VITE_SUPABASE_URL
-}
-if (
-  !process.env.VITE_SUPABASE_PUBLISHABLE_KEY &&
-  localEnv.VITE_SUPABASE_PUBLISHABLE_KEY
-) {
-  process.env.VITE_SUPABASE_PUBLISHABLE_KEY =
-    localEnv.VITE_SUPABASE_PUBLISHABLE_KEY
-}
+// Shared-game tests always use the isolated PGlite server in tests/support.
+// No hosted Supabase URL or key is read, even when the checkout or CI supplies
+// VITE_SUPABASE_* values. The ports can be overridden to run beside another
+// local suite.
+const appPort = Number(process.env.E2E_APP_PORT || 4176)
+const dbPort = Number(process.env.E2E_DB_PORT || 54330)
+const appUrl = `http://127.0.0.1:${appPort}`
+const localDatabase = `http://127.0.0.1:${dbPort}`
+const buildDir = process.env.E2E_BUILD_DIR || 'dist-e2e'
 
 export default defineConfig({
   testDir: './tests',
@@ -20,23 +17,43 @@ export default defineConfig({
   retries: process.env.CI ? 2 : 0,
   reporter: process.env.CI ? 'github' : 'list',
   use: {
-    baseURL: 'http://127.0.0.1:4173',
+    baseURL: appUrl,
     trace: 'retain-on-failure',
   },
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
     {
       name: 'firefox',
-      testMatch: ['multiplayer.spec.js', 'guided-ui.spec.js', 'audio-assets.spec.js'],
+      testMatch: [
+        'multiplayer.spec.js',
+        'guided-ui.spec.js',
+        'tv-player.spec.js',
+        'tv-mission-pages.spec.js',
+        'audio-assets.spec.js',
+      ],
       use: { ...devices['Desktop Firefox'] },
     },
   ],
-  webServer: {
-    command:
-      'npm run build && npm run preview -- --host 127.0.0.1 --port 4173 --strictPort',
-    env: { ...process.env, VITE_E2E_LEGACY: 'true' },
-    url: 'http://127.0.0.1:4173',
-    reuseExistingServer: !process.env.CI,
-    timeout: 120_000,
-  },
+  webServer: [
+    {
+      command: 'node tests/support/pglite-server.cjs',
+      env: { ...process.env, PGLITE_PORT: String(dbPort) },
+      url: `${localDatabase}/health`,
+      reuseExistingServer: false,
+      timeout: 60_000,
+    },
+    {
+      command:
+        `npm run build -- --outDir ${buildDir} && npm run preview -- --outDir ${buildDir} --host 127.0.0.1 --port ${appPort} --strictPort`,
+      env: {
+        ...process.env,
+        VITE_E2E_LEGACY: 'true',
+        VITE_SUPABASE_URL: localDatabase,
+        VITE_SUPABASE_PUBLISHABLE_KEY: 'local-e2e-key',
+      },
+      url: appUrl,
+      reuseExistingServer: false,
+      timeout: 120_000,
+    },
+  ],
 })
