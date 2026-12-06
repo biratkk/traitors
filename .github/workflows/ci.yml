@@ -37,6 +37,10 @@ jobs:
         run: |
           { echo 'begin;'; cat supabase/tests/guided_rounds.sql; echo 'rollback;'; } |
             psql "$DATABASE_URL" -v ON_ERROR_STOP=1
+      - name: Test room expiry and recovery
+        run: |
+          { echo 'begin;'; cat supabase/tests/room_expiry_and_recovery.sql; echo 'rollback;'; } |
+            psql "$DATABASE_URL" -v ON_ERROR_STOP=1
 
   test:
     runs-on: ubuntu-latest
