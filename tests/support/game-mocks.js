@@ -267,8 +267,13 @@ export async function installFakeAudio(page) {
   await page.addInitScript(() => {
     window.audioEvents = []
     class Param {
+      constructor(value = 0) {
+        this.value = value
+      }
       setValueAtTime() {}
+      linearRampToValueAtTime() {}
       exponentialRampToValueAtTime() {}
+      setTargetAtTime() {}
       cancelScheduledValues() {}
     }
     class Node {
@@ -288,6 +293,10 @@ export async function installFakeAudio(page) {
       }
     }
     class Source extends Node {
+      constructor() {
+        super()
+        this.loop = false
+      }
       start() {
         window.audioEvents.push('start')
       }
@@ -324,8 +333,17 @@ export async function installFakeAudio(page) {
       createBiquadFilter() {
         return Object.assign(new Node(), {
           type: 'bandpass',
-          frequency: { value: 0 },
-          Q: { value: 0 },
+          frequency: new Param(),
+          Q: new Param(),
+        })
+      }
+      createDynamicsCompressor() {
+        return Object.assign(new Node(), {
+          threshold: new Param(),
+          knee: new Param(),
+          ratio: new Param(),
+          attack: new Param(),
+          release: new Param(),
         })
       }
     }

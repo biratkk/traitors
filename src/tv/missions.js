@@ -26,6 +26,16 @@ export const LEDGER_LETTERS = {
   12: 'S',
 }
 
+export const MISSION_PAGES = [
+  { id: 'setup', title: 'Setup' },
+  { id: 'play', title: 'How to play' },
+  { id: 'scoring', title: 'Scoring' },
+  { id: 'timing', title: 'Timing' },
+  { id: 'challenge', title: 'Challenge' },
+]
+
+export const MISSION_PAGE_COUNT = MISSION_PAGES.length
+
 // Each set has at least three common English words of four or more letters.
 // The dashboard does not check the words the group writes.
 const WORD_SETS = [
@@ -40,13 +50,12 @@ export const MISSION_CYCLE = [
     id: 'pattern',
     number: 1,
     title: 'The Portrait Grid',
-    siteKey: 'pattern',
-    pitch: 'Three teams study one coloured pattern, then rebuild it from memory.',
-    players: 'Everyone plays in three teams. Split the group evenly.',
-    prepLead:
-      'A guest draws three grids and splits the counters before play. That guest can still play.',
+    setup: [
+      'Split into three teams.',
+      'Give each team a 4 × 4 grid and six counters in each colour: red, blue, green, yellow, white and black.',
+    ],
     roomTimer:
-      'The room timer covers the brief and play. The study and build clock is separate.',
+      'The room timer covers the mission. The challenge clock is separate.',
     activity: [
       { kind: 'study', label: 'Study', seconds: 25 },
       { kind: 'build', label: 'Build', seconds: 90 },
@@ -56,124 +65,84 @@ export const MISSION_CYCLE = [
       'Three identical sets of 36 counters',
       'Six counters each in red, blue, green, yellow, white and black',
     ],
-    prep: [
-      'Draw one 4 × 4 grid on each of three A4 sheets.',
-      'Split the counters into three identical sets. Each set needs six of each colour.',
-      'Put one grid and one set at each team table.',
-      'Leave the pattern to the TV. It appears when the group starts the 25-second study.',
-    ],
     play: [
-      'Study the pattern for 25 seconds. The TV hides it when the study ends.',
-      'Each team rebuilds its grid from memory in 90 seconds.',
-      'Count matching squares across all three teams. Colour and position must both match.',
-      'Agree the score as a group and write it down.',
+      'Study the pattern for 25 seconds.',
+      'Each team rebuilds its grid in 90 seconds.',
     ],
     scoring:
-      'One point for every five correct squares across all three teams. Maximum nine. A perfect set is 48 squares.',
-    note:
-      'The TV shows the pattern for the study. The group counts matching squares together.',
+      'One point per five matching squares across all teams, up to nine. Colour and position must both match.',
   },
   {
     id: 'hunt',
     number: 2,
     title: 'The House Ledger',
-    siteKey: 'hunt',
-    pitch:
-      'Find numbered cards around the house and copy their letters into the right order.',
-    players: 'Everyone fetches letters. One guest stays at the TV as the writer.',
-    prepLead:
-      'A guest writes and places the cards before play. That guest can still play.',
-    roomTimer:
-      'Use the room timer. There is no separate activity clock.',
+    setup: [
+      'Number 12 cards and write one letter on each. Use the key in Mission supplies.',
+      'Place the cards around the room.',
+      'Put a pen and paper by the TV.',
+    ],
+    roomTimer: 'Use the room timer. There is no separate activity clock.',
     activity: [],
-    prepKey:
-      '1 M · 2 T · 3 K · 4 A · 5 V · 6 E · 7 L · 8 R · 9 O · 10 P · 11 N · 12 S',
     materials: [
       '12 cards numbered 1 to 12',
       'One letter on each card',
       'One pen and paper at the TV',
     ],
-    prep: [
-      'Number 12 cards from 1 to 12.',
-      'Write the matching letter on each card. The letter key is in this checklist.',
-      'Put the cards around the room before play. Leave them there.',
-      'Put a pen and paper beside the TV.',
-      'Leave the six-number order to the TV. It appears when play starts.',
-    ],
     play: [
       'The TV gives six numbers in order.',
-      'Runners find each numbered card and call back its letter.',
-      'The writer fills six slots in the TV order. Position and letter must both match.',
-      'After time, check the six slots against the letters on the TV.',
-      'Leave every card where it is.',
+      'Find each card and call back its number and letter.',
+      'The writer fills the slots in that order.',
+      'Leave the cards in place.',
     ],
     scoring:
-      'One point for each correct slot. Three bonus points when all six slots are correct. Maximum nine.',
-    note:
-      'The TV shows six numbers. The group checks the letters together.',
+      'One point per correct slot. Position and letter must both match. Three bonus points for all six. Maximum nine.',
   },
   {
     id: 'words',
     number: 3,
     title: 'The Coded Letter',
-    siteKey: 'words',
-    pitch: 'Ten letters, two minutes, three words of at least four letters.',
-    players: 'Everyone plays, in one group or in small teams.',
-    prepLead: 'A guest sets out paper and pens. No props need making.',
+    setup: [
+      'Set out paper and pens.',
+      'Agree what counts as a word before the clock starts.',
+    ],
     roomTimer:
-      'The room timer covers the brief and play. The word clock is separate.',
+      'The room timer covers the mission. The word clock is separate.',
     activity: [{ kind: 'write', label: 'Writing', seconds: 120 }],
     materials: ['Paper and pens for the group', 'A dictionary for disputes'],
-    prep: [
-      'Set out paper and pens for the group.',
-      'Agree what counts as a word and a name before the clock starts.',
-      'Leave the ten letters to the TV. They appear when play starts.',
-    ],
     play: [
       'Use the ten letters on the TV.',
       'Write three different English words in two minutes.',
-      'Each word needs at least four letters.',
-      'Use a letter only as often as it appears in the set. You can reuse the set for each word.',
-      'No names and no abbreviations. Agree the words as a group.',
+      'Use four or more letters in each word.',
+      'Use each tile once per word.',
+      'No names or abbreviations.',
     ],
-    scoring: 'Three points for each valid word. Maximum nine for three words.',
-    note:
-      'The TV shows ten letters. The group agrees which words count.',
+    scoring: 'Three points per valid word. Maximum nine.',
   },
   {
     id: 'toss',
     number: 4,
     title: 'The Courtyard Toss',
-    siteKey: 'toss',
-    pitch: 'Sink four numbered cups in the order the TV gives you.',
-    players: 'Everyone plays, taking turns at the throw line.',
-    prepLead:
-      'A guest numbers the cups and sets the throw line before play. That guest can still play.',
-    roomTimer:
-      'Use the room timer. There is no separate activity clock.',
+    setup: [
+      'Number six cups 1 to 6.',
+      'Tape a throw line a comfortable distance away.',
+      'Put three soft beanbags or rolled socks at the line.',
+    ],
+    roomTimer: 'Use the room timer. There is no separate activity clock.',
     activity: [],
     materials: [
       'Six stable cups or bowls, numbered 1 to 6',
       'Three soft beanbags or rolled socks',
       'Tape for the throw line',
     ],
-    prep: [
-      'Number six stable cups or bowls from 1 to 6. Put the numbers on the side facing the throw line.',
-      'Clear the floor behind and beside the cups.',
-      'Tape a throw line a comfortable distance in front.',
-      'Put three beanbags or rolled socks at the line.',
-      'Leave the four-cup order to the TV. It appears when play starts.',
-    ],
     play: [
       'The TV gives four cups in order.',
       'Throw one at a time from behind the line.',
-      'Only a hit on the next cup in the order counts. A miss or a wrong cup scores nothing.',
+      'Only the next cup in order counts.',
+      'Agree the tipped-cup rule before the first throw.',
       'Stop when all four are hit or the room timer ends.',
     ],
     scoring:
-      'Two points for each cup hit in order. One bonus point for all four. Maximum nine.',
-    note:
-      'Agree the tipped-cup rule before the first throw. The group counts the sequence together.',
+      'Two points per cup hit in order. One bonus point for all four. Maximum nine.',
   },
 ]
 

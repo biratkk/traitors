@@ -35,19 +35,21 @@ GitHub Actions runs lint, the database SQL tests, and the browser tests on pushe
 1. On the TV, choose TV. Create a game or rejoin an existing game with its room code. The TV displays the room code and stays the control screen. The TV does not show unrevealed roles.
 2. Players choose Player and join with the room code and their names.
 3. Open **Mission supplies** on the TV to prepare before play. Set the number of traitors and start the first mission. At least three players must join, and the traitor count must leave the faithful in the majority. Players can show or hide their assigned role on their phones.
-4. The TV shows the mission briefing, sample material, and local mission timers. The group runs the activity and agrees the score by hand. An alive player can skip the mission timer from their phone. When the mission ends, a 30-second score check opens on the TV and then the round table starts automatically. The automatic loop moves the game on when a timed phase expires and a device polls. The TV can use manual controls to override a wait. These controls are not a separate mode.
+4. Use the arrows next to the sound control to move through Setup, How to play, Scoring, Timing, and Challenge. The room timer keeps running as you change pages. Living players can skip it from their phones. When the mission ends, the TV gives the group 30 seconds to check its work before the round table begins. The group keeps score by hand.
 5. At the round table, players discuss and then vote on their phones. The vote waits for every living player. If the vote ties, the tied players get defense turns before a revote. Further ties repeat the process. An alive player can skip the discussion timer from their phone.
 6. The banished player stands and reads a private prompt on their phone. The TV shows their role when it is revealed.
 7. During the night, everyone puts on a blindfold. Traitors choose the same victim on their phones and lock in. The night waits for every living traitor to agree and lock in. The TV plays cues and announces the morning result.
 8. The next mission follows. Mission numbers increase, and the four briefings repeat in order.
 
-The four briefings are The Portrait Grid, The House Ledger, The Coded Letter, and The Courtyard Toss. Their notes are in `MISSIONS.md`. The TV shows the briefing, supplies, challenge material, and any activity stopwatch. The same room and mission number produce the same material on rejoin, but activity stopwatches start over. The group checks its work and keeps score by hand.
+The four missions are The Portrait Grid, The House Ledger, The Coded Letter, and The Courtyard Toss. Their notes are in `MISSIONS.md`. The Challenge page shows the mission material and any activity stopwatch. The same room and mission number produce the same material on rejoin, but activity stopwatches start over.
 
 After a banishment or night kill, the app checks for a winner. The faithful win when no traitors remain. The traitors win when they equal or outnumber the faithful. The TV shows the finale.
 
 ## TV sound
 
-The TV plays short cues synthesized in the browser for phase changes. The shared game does not use the bundled sound clips. Use the TV sound control to enable or mute the cues. Browser and device audio settings can affect playback. The legacy dashboard keeps its bundled sound effects.
+Select **Test sound** on the TV before play. If the browser has not started audio yet, select **Enable sound** first. If you hear nothing, check the device volume, mute switch, and speaker output.
+
+The TV makes its own cues for game phases and mission timers. It also plays quiet background sound at night. Mute stops both. No audio files are downloaded for the shared game. The legacy dashboard still uses its bundled clips.
 
 A shared game still needs a network connection. The local cues do not make the game playable offline.
 
@@ -63,7 +65,7 @@ Installation adds a home-screen icon. Test the full flow on the target devices b
 | --- | --- |
 | `src/Multiplayer.jsx` | Landing, TV and player join flow, in-tab participant identity, and server requests |
 | `src/GameViews.jsx` | Shared TV and player screens |
-| `src/tv/` | TV mission briefings, material, local stopwatches, and synthesized sound cues |
+| `src/tv/` | TV mission pages, material, local stopwatches, and synthesized sound cues |
 | `src/App.jsx` | Legacy v1 host dashboard, used only by the isolated test build |
 | `src/App.css` and `src/multiplayer.css` | Layout and styles |
 | `src/sounds.json` | Legacy soundboard labels and file paths |
@@ -85,11 +87,11 @@ Leave is available in every view. It returns you to the landing screen. It does 
 
 A room expires 24 hours after it was created. Activity does not extend the expiry. The server rejects an expired room code on every read and action. Physical cleanup is not guaranteed, so expired rooms may remain in the database.
 
-The app polls Supabase every two seconds. A timed phase advances after its deadline when a device requests state; it does not advance while every device is closed.
+The app polls Supabase every two seconds. A timed phase advances after its deadline when a device requests state; it does not advance while every device is closed. The TV can use manual controls to override a wait.
 
 Votes wait for every living player. Nights wait for every living traitor to agree and lock in. Neither has a timeout.
 
-Activity stopwatches run on the TV and reset on rejoin. The shared room timer keeps running. The app does not record mission scores.
+The app does not record mission scores.
 
 Personalized narration is not implemented. Banishment uses a written prompt, and the morning announcement is written text.
 

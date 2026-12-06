@@ -3,6 +3,8 @@ import {
   enableTvMissionAudio,
   getTvMissionAudioSnapshot,
   playTvMissionCue,
+  resumeTvMissionAudio,
+  setTvNightAtmosphere,
   stopTvMissionAudio,
   subscribeTvMissionAudio,
   toggleTvMissionAudio,
@@ -46,6 +48,37 @@ export function useTvMissionAudio(game) {
     getTvMissionAudioSnapshot,
   )
   const previousSignature = useRef(null)
+  const onTv = Boolean(game)
+
+  useEffect(() => {
+    // A TV can join before the browser grants audio. Retry on the first TV
+    // pointer or key gesture, and resume if the browser suspends the context.
+    if (!onTv) return undefined
+    function onGesture(event) {
+      // The sound buttons unlock and resume themselves from their own click.
+      // Skipping them keeps one gesture from racing two enable calls.
+      if (event?.target?.closest?.('.tv-audio-controls')) return
+      const current = getTvMissionAudioSnapshot()
+      if (!current.ready) {
+        enableTvMissionAudio()
+        return
+      }
+      resumeTvMissionAudio()
+    }
+    function onVisible() {
+      if (document.visibilityState === 'visible') resumeTvMissionAudio()
+    }
+    document.addEventListener('pointerdown', onGesture, true)
+    document.addEventListener('keydown', onGesture, true)
+    document.addEventListener('visibilitychange', onVisible)
+    window.addEventListener('focus', onVisible)
+    return () => {
+      document.removeEventListener('pointerdown', onGesture, true)
+      document.removeEventListener('keydown', onGesture, true)
+      document.removeEventListener('visibilitychange', onVisible)
+      window.removeEventListener('focus', onVisible)
+    }
+  }, [onTv])
 
   useEffect(() => {
     const signature = `${game?.phase ?? ''}:${game?.missionNumber ?? 1}:${
@@ -67,6 +100,16 @@ export function useTvMissionAudio(game) {
     audio.muted,
   ])
 
+  useEffect(() => {
+    if (!onTv) {
+      setTvNightAtmosphere(false)
+      return
+    }
+    setTvNightAtmosphere(
+      game?.phase === 'night' || game?.phase === 'blindfold',
+    )
+  }, [game?.phase, onTv])
+
   useEffect(() => () => stopTvMissionAudio(), [])
 
   return {
@@ -74,5 +117,6 @@ export function useTvMissionAudio(game) {
     enable: enableTvMissionAudio,
     toggle: toggleTvMissionAudio,
     stop: stopTvMissionAudio,
+    play: playTvMissionCue,
   }
 }

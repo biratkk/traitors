@@ -28,6 +28,7 @@ export default defineConfig({
         'multiplayer.spec.js',
         'guided-ui.spec.js',
         'tv-player.spec.js',
+        'tv-mission-pages.spec.js',
         'audio-assets.spec.js',
       ],
       use: { ...devices['Desktop Firefox'] },

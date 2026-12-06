@@ -1,0 +1,55 @@
+.tv-audio-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.tv-audio-test,
+.tv-audio-mute {
+  border: 0;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.tv-audio-test {
+  padding: 0 12px;
+  background: #79bdf5;
+  color: #151820;
+}
+.tv-audio-mute {
+  width: 44px;
+  padding: 0;
+  background: #252e3d;
+  color: #fff;
+}
+.tv-audio-mute[aria-pressed='true'] {
+  background: #58667c;
+}
+.tv-audio-test svg,
+.tv-audio-mute svg {
+  width: 20px;
+  height: 20px;
+}
+.tv-audio-test:disabled,
+.tv-audio-mute:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.tv-audio-error-inline {
+  flex-basis: 100%;
+  margin: 0;
+  color: #ffd0cc;
+  font-size: 14px;
+}
+@media (max-width: 900px) {
+  .tv-audio-test {
+    font-size: 14px;
+    padding: 0 10px;
+  }
+}

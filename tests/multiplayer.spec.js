@@ -1,5 +1,11 @@
 import { test, expect } from '@playwright/test'
 import { joinThroughUi } from './support/game-mocks.js'
+import {
+  MISSION_PAGES,
+  expectMissionPage,
+  expectMissionTitle,
+  goToMissionPage,
+} from './support/tv-mission-pages.js'
 
 // This suite uses the isolated PGlite RPC server started by playwright.config.js.
 // It never reads Supabase credentials from the checkout or environment.
@@ -74,11 +80,8 @@ test('TV and players run a shared game without a host', async ({
 
     await tv.getByLabel('Number of traitors').fill('1')
     await tv.getByRole('button', { name: 'Start game' }).click()
-    await expect(
-      tv.getByRole('heading', {
-        name: /The Portrait Grid|Mission in progress/,
-      }),
-    ).toBeVisible({ timeout: 20_000 })
+    await expectMissionTitle(tv, 1, 'The Portrait Grid')
+    await expectMissionPage(tv, 'Setup')
     await expect(tv.locator('.game-timer')).toBeVisible()
 
     const tvState = await rpc(request, 'game2_state', {
@@ -91,6 +94,21 @@ test('TV and players run a shared game without a host', async ({
     expect(tvState.autoFlow).toBe(true)
     expect(JSON.stringify(tvState.players)).not.toMatch(/"role"/)
     await expect(tv.getByText(/Your role:/)).toHaveCount(0)
+
+    // The local page arrows are presentation only. They must not bump the
+    // shared version or move a running phase deadline.
+    for (const title of MISSION_PAGES.slice(1)) {
+      await goToMissionPage(tv, title)
+    }
+    const afterPages = await rpc(request, 'game2_state', {
+      code_input: roomCode,
+      kind_input: 'tv',
+      token_input: tvToken,
+    })
+    expect(afterPages.version).toBe(tvState.version)
+    expect(afterPages.phase).toBe('mission')
+    expect(afterPages.phaseEndsAt).toBe(tvState.phaseEndsAt)
+    await goToMissionPage(tv, 'Setup')
 
     const traitors = []
     for (const player of players) {
@@ -106,6 +124,7 @@ test('TV and players run a shared game without a host', async ({
     // Move the mission timer into the past. The next TV poll must advance the
     // room through the real server loop, with no manual TV tap.
     await expire(request, roomCode, 'mission')
+    await expectMissionPage(tv, 'Challenge')
     await expect(
       tv.getByRole('img', { name: /Four by four colour pattern/ }),
     ).toBeVisible({ timeout: 20_000 })

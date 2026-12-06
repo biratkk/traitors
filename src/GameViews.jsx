@@ -5,12 +5,15 @@ import {
   LogOut,
   ShieldCheck,
   SkipForward,
-  Volume2,
-  VolumeX,
 } from 'lucide-react'
 import './player-view.css'
-import { LEDGER_LETTERS, MISSION_CYCLE } from './tv/missions.js'
-import { TVMissionStage } from './tv/TVMissionStage.jsx'
+import { TVAudioControls } from './tv/TVAudioControls.jsx'
+import {
+  LEDGER_LETTERS,
+  MISSION_CYCLE,
+  MISSION_PAGE_COUNT,
+} from './tv/missions.js'
+import { TVMissionPageNav, TVMissionStage } from './tv/TVMissionStage.jsx'
 
 function useCountdown(game) {
   const [now, setNow] = useState(null)
@@ -212,6 +215,20 @@ export function TVView({
   const [busy, setBusy] = useState(false)
   const canControl = connection === 'connected' && !busy
   const showMission = ['mission', 'mission_complete'].includes(game.phase)
+  const missionPageKey = `${session.code}:${game.missionNumber ?? ''}:${game.phase}`
+  const [missionPageState, setMissionPageState] = useState({
+    key: missionPageKey,
+    index: game.phase === 'mission_complete' ? MISSION_PAGE_COUNT - 1 : 0,
+  })
+  let missionPage = missionPageState.index
+  if (missionPageState.key !== missionPageKey) {
+    missionPage =
+      game.phase === 'mission_complete' ? MISSION_PAGE_COUNT - 1 : 0
+    setMissionPageState({ key: missionPageKey, index: missionPage })
+  }
+  function setMissionPage(index) {
+    setMissionPageState({ key: missionPageKey, index })
+  }
   const manualActions = []
   if (game.autoFlow) {
     const skipLabels = {
@@ -298,26 +315,19 @@ export function TVView({
             </div>
           )}
           <div className="tv-top-actions">
-            <button
-              className="tv-sound"
-              type="button"
-              aria-pressed={audio.muted}
-              aria-label={audio.muted ? 'Unmute sound' : 'Mute sound'}
-              onClick={() => audio.toggle()}
-            >
-              {audio.muted ? <VolumeX /> : <Volume2 />}
-            </button>
+            {showMission && (
+              <TVMissionPageNav
+                pageIndex={missionPage}
+                onChange={setMissionPage}
+              />
+            )}
+            <TVAudioControls audio={audio} />
             <button className="leave-button" type="button" onClick={leave}>
               Leave
             </button>
           </div>
         </div>
         <GameAlert error={connectionError} retry={retry} />
-        {audio.error && (
-          <p className="tv-audio-error" role="status">
-            {audio.error}
-          </p>
-        )}
         {error && (
           <p className="game-error tv-action-error" role="alert">
             {error}
@@ -328,6 +338,7 @@ export function TVView({
             phase={game.phase}
             missionNumber={game.missionNumber}
             seed={session.code}
+            pageIndex={missionPage}
           />
         ) : (
           <div className="tv-message">

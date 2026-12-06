@@ -5,8 +5,23 @@ import {
   installFakeAudio,
   mockGame,
 } from './support/game-mocks.js'
+import {
+  expectMissionPage,
+  expectMissionTitle,
+  goToMissionPage,
+} from './support/tv-mission-pages.js'
 
 test.use({ serviceWorkers: 'block' })
+
+async function ensureTvSoundReady(page) {
+  const enable = page.getByRole('button', { name: /^Enable( TV)? sound$/ })
+  if ((await enable.count()) > 0) {
+    await enable.click()
+  }
+  await expect(
+    page.getByRole('button', { name: /^Test( TV)? sound$/ }),
+  ).toBeVisible()
+}
 
 test('the landing screen offers only TV and Player', async ({ page }) => {
   await mockGame(page, 'tv', gameState('lobby'), { join: false })
@@ -42,11 +57,8 @@ test('the TV sets the traitor count and starts the first mission', async ({
   await count.fill('1')
   await page.getByRole('button', { name: 'Start game' }).click()
 
-  await expect(
-    page.getByRole('heading', {
-      name: /Mission in progress|The Portrait Grid/,
-    }),
-  ).toBeVisible({ timeout: 10_000 })
+  await expectMissionTitle(page, 1, 'The Portrait Grid')
+  await expectMissionPage(page, 'Setup')
   expect(state.phase).toBe('mission')
   expect(state.traitorCount).toBe(1)
   const start = requests.find(
@@ -80,13 +92,13 @@ test('the automatic loop advances the TV without a control tap', async ({
     missionNumber: 1,
   })
   await mockGame(page, 'tv', state)
-  await expect(
-    page.getByRole('heading', { name: /Mission in progress|The Portrait Grid/ }),
-  ).toBeVisible()
+  await expectMissionTitle(page, 1, 'The Portrait Grid')
+  await expectMissionPage(page, 'Setup')
   await expect(page.locator('.game-timer')).toBeVisible()
 
   state.phase = 'mission_complete'
   state.phaseEndsAt = inSeconds(30)
+  await expectMissionPage(page, 'Challenge')
   await expect(
     page.getByRole('img', { name: /Four by four colour pattern/ }),
   ).toBeVisible({ timeout: 10_000 })
@@ -118,6 +130,7 @@ test('manual controls stay optional and follow the current phase', async ({
   })
   await expect(skip).toBeVisible()
   await skip.click()
+  await expectMissionPage(page, 'Challenge')
   await expect(
     page.getByRole('img', { name: /Four by four colour pattern/ }),
   ).toBeVisible({ timeout: 10_000 })
@@ -139,6 +152,10 @@ test('manual controls cover the round table and the night for an old game', asyn
 }) => {
   const state = gameState('mission_complete', { autoFlow: false })
   await mockGame(page, 'tv', state)
+  await expectMissionPage(page, 'Challenge')
+  await expect(
+    page.getByRole('img', { name: /Four by four colour pattern/ }),
+  ).toBeVisible()
   const details = page.locator('details.tv-manual')
   await details.evaluate((element) => {
     element.open = true
@@ -182,9 +199,8 @@ test('the TV rotates the four mission briefs by mission number', async ({
 
   for (const [index, title] of expected.entries()) {
     state.missionNumber = index + 1
-    await expect(page.getByRole('heading', { name: title })).toBeVisible({
-      timeout: 10_000,
-    })
+    await expectMissionTitle(page, index + 1, title)
+    await expectMissionPage(page, 'Setup')
   }
 })
 
@@ -195,10 +211,11 @@ test('the portrait pattern hides when the study clock ends', async ({ page }) =>
     phaseEndsAt: inSeconds(300),
   })
   await mockGame(page, 'tv', state)
+  await expectMissionTitle(page, 1, 'The Portrait Grid')
   const pattern = page.getByRole('img', {
     name: /Four by four colour pattern/,
   })
-  await expect(page.getByRole('heading', { name: 'The Portrait Grid' })).toBeVisible()
+  await goToMissionPage(page, 'Challenge')
   await expect(pattern).toHaveCount(0)
   await page.getByRole('button', { name: /Start study/ }).click()
   await expect(pattern).toBeVisible()
@@ -215,21 +232,38 @@ test('the ledger key appears only in the score window', async ({ page }) => {
     phaseEndsAt: inSeconds(300),
   })
   await mockGame(page, 'tv', state)
-  await expect(page.getByRole('heading', { name: 'The House Ledger' })).toBeVisible()
+  await expectMissionTitle(page, 2, 'The House Ledger')
+  await goToMissionPage(page, 'Challenge')
   await expect(page.locator('.tv-ledger-letter.is-hidden')).toHaveCount(6)
+  await expect(page.locator('.tv-ledger-letter:not(.is-hidden)')).toHaveCount(0)
 
   state.phase = 'mission_complete'
   state.phaseEndsAt = inSeconds(30)
+  await expectMissionPage(page, 'Challenge')
   await expect(page.locator('.tv-ledger-letter:not(.is-hidden)')).toHaveCount(
     6,
     { timeout: 10_000 },
   )
 })
 
+test('the TV test sound plays a local cue', async ({ page }) => {
+  await installFakeAudio(page)
+  await mockGame(page, 'tv', gameState('lobby'))
+  await ensureTvSoundReady(page)
+  const starts = () =>
+    page.evaluate(
+      () => window.audioEvents.filter((event) => event === 'start').length,
+    )
+  const before = await starts()
+  await page.getByRole('button', { name: /^Test( TV)? sound$/ }).click()
+  await expect.poll(starts).toBeGreaterThan(before)
+})
+
 test('the TV mute control silences phase cues', async ({ page }) => {
   await installFakeAudio(page)
   const state = gameState('lobby')
   await mockGame(page, 'tv', state)
+  await ensureTvSoundReady(page)
   const starts = () =>
     page.evaluate(
       () => window.audioEvents.filter((event) => event === 'start').length,
@@ -243,7 +277,10 @@ test('the TV mute control silences phase cues', async ({ page }) => {
   ).toBeVisible({ timeout: 10_000 })
   await expect.poll(starts).toBeGreaterThan(0)
 
-  const sound = page.getByRole('button', { name: /sound/i })
+  const sound = page.getByRole('button', {
+    name: 'TV sound',
+    exact: true,
+  })
   const before = await sound.getAttribute('aria-pressed')
   await sound.click()
   await expect(sound).not.toHaveAttribute('aria-pressed', before)
@@ -258,10 +295,43 @@ test('the TV mute control silences phase cues', async ({ page }) => {
   expect(await starts()).toBe(mutedStarts)
 })
 
-test('players do not get TV sound controls', async ({ page }) => {
+test('ordinary polling does not replay the TV cue', async ({ page }) => {
+  await installFakeAudio(page)
+  const state = gameState('lobby')
+  await mockGame(page, 'tv', state)
+  await ensureTvSoundReady(page)
+  const starts = () =>
+    page.evaluate(
+      () => window.audioEvents.filter((event) => event === 'start').length,
+    )
+  await expect.poll(starts).toBeGreaterThan(0)
+
+  state.phase = 'discussion'
+  state.phaseEndsAt = inSeconds(300)
+  state.canSkipTimer = true
+  await expect(
+    page.getByRole('heading', { name: 'The round table' }),
+  ).toBeVisible({ timeout: 10_000 })
+  const cued = await starts()
+  expect(cued).toBeGreaterThan(0)
+
+  await page.waitForTimeout(2500)
+  expect(await starts()).toBe(cued)
+})
+
+test('players do not get TV sound controls or cues', async ({ page }) => {
+  await installFakeAudio(page)
   await mockGame(page, 'player', gameState('ready'))
   await expect(page.getByText('Look at the TV for the next cue.')).toBeVisible()
+  await expect(page.getByRole('group', { name: 'TV sound' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: /sound/i })).toHaveCount(0)
+  const soundEvents = await page.evaluate(
+    () =>
+      window.audioEvents.filter(
+        (event) => event === 'context' || event === 'start',
+      ).length,
+  )
+  expect(soundEvents).toBe(0)
 })
 
 test('roles stay private until the player reveals them', async ({ browser }) => {

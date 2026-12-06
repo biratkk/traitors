@@ -1,11 +1,15 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { ChevronLeft, ChevronRight } from 'lucide-react'
 import {
   LEDGER_LETTERS,
+  MISSION_PAGES,
+  MISSION_PAGE_COUNT,
   PATTERN_COLORS,
   missionForNumber,
   missionMaterial,
   normalizeMissionNumber,
 } from './missions.js'
+import { playTvMissionCue } from './tvMissionAudioEngine.js'
 import './tv-missions.css'
 
 function formatClock(totalSeconds) {
@@ -51,21 +55,30 @@ function useActivityClock(activity) {
   const [stepIndex, setStepIndex] = useState(0)
   const [secondsLeft, setSecondsLeft] = useState(first?.seconds ?? 0)
   const [deadline, setDeadline] = useState(null)
+  const warnedStep = useRef(null)
 
   useEffect(() => {
     if (status !== 'running' || deadline === null) return undefined
+    let finished = false
     const timer = setInterval(() => {
       const left = Math.max(0, Math.ceil((deadline - Date.now()) / 1000))
       setSecondsLeft(left)
-      if (left === 0) {
+      if (left === 10 && warnedStep.current !== stepIndex) {
+        warnedStep.current = stepIndex
+        playTvMissionCue('warning')
+      }
+      if (left === 0 && !finished) {
+        finished = true
         const nextIndex = stepIndex + 1
         if (nextIndex < activity.length) {
           setStepIndex(nextIndex)
           setSecondsLeft(activity[nextIndex].seconds)
           setDeadline(Date.now() + activity[nextIndex].seconds * 1000)
+          playTvMissionCue('build')
         } else {
           setStatus('done')
           setDeadline(null)
+          playTvMissionCue('time')
         }
       }
     }, 200)
@@ -74,13 +87,16 @@ function useActivityClock(activity) {
 
   function start() {
     if (!first) return
+    warnedStep.current = null
     setStatus('running')
     setStepIndex(0)
     setSecondsLeft(first.seconds)
     setDeadline(Date.now() + first.seconds * 1000)
+    playTvMissionCue('study')
   }
 
   function reset() {
+    warnedStep.current = null
     setStatus('idle')
     setStepIndex(0)
     setSecondsLeft(first?.seconds ?? 0)
@@ -103,9 +119,7 @@ function ActivityClock({ clock }) {
   const first = clock.activity[0]
   const next = clock.activity[1]
   const label =
-    clock.status === 'done'
-      ? 'Time'
-      : (clock.step?.label ?? first.label)
+    clock.status === 'done' ? 'Time' : (clock.step?.label ?? first.label)
 
   return (
     <div className="tv-activity-clock">
@@ -129,8 +143,10 @@ function ActivityClock({ clock }) {
       )}
       <p className="tv-material-hint">
         {idle && next
-          ? `${first.label} ${first.seconds}s, then ${next.label.toLowerCase()} ${next.seconds}s. The room timer is separate.`
-          : 'Activity clock. The room timer is separate.'}
+          ? `${first.label} ${formatClock(first.seconds)}, then ${next.label.toLowerCase()} ${formatClock(next.seconds)}. The room timer is separate.`
+          : idle
+            ? `${first.label} ${formatClock(first.seconds)}. The room timer is separate.`
+            : 'The room timer is separate.'}
       </p>
       {idle ? null : (
         <button type="button" className="tv-mission-link" onClick={clock.reset}>
@@ -160,8 +176,8 @@ function PatternMaterial({ squares, complete, clock }) {
         <div className="tv-material-panel">
           <strong>Pattern ready.</strong>
           <p>
-            Start the study when every team is at its table. The 90-second build
-            starts when the study ends.
+            Start the study when every team is at its table. The build clock
+            starts after the study.
           </p>
         </div>
         <ActivityClock clock={clock} />
@@ -235,9 +251,7 @@ function WordMaterial({ letters, complete, clock }) {
         ))}
       </div>
       {complete ? (
-        <p className="tv-material-hint">
-          The group agrees which words count.
-        </p>
+        <p className="tv-material-hint">The group agrees which words count.</p>
       ) : (
         <ActivityClock clock={clock} />
       )}
@@ -292,46 +306,106 @@ function MissionMaterial({ material, complete, clock }) {
   return <TossMaterial numbers={material.numbers} />
 }
 
-export function TVMissionPrepChecklist({ missionNumber, live = false }) {
-  const number = normalizeMissionNumber(missionNumber)
-  const mission = missionForNumber(number)
+function MissionPage({ page, className = '', children }) {
   return (
-    <section className="tv-mission-card tv-mission-prep">
-      <h2>Setup</h2>
-      <p className="tv-mission-lead">{mission.prepLead}</p>
-      <h3>You need</h3>
-      <ul className="tv-mission-needs">
-        {mission.materials.map((item) => (
-          <li key={item}>{item}</li>
-        ))}
-      </ul>
-      {live ? null : (
-        <details className="tv-mission-foldout">
-          <summary>Open the prep checklist</summary>
-          {mission.prepKey ? (
-            <>
-              <h4>Letter key</h4>
-              <p className="tv-mission-key">{mission.prepKey}</p>
-            </>
-          ) : null}
-          <ol>
-            {mission.prep.map((item) => (
-              <li key={item}>{item}</li>
-            ))}
-          </ol>
-          <p>Set these out before the mission. Any guest can do it.</p>
-        </details>
-      )}
+    <section
+      className={`tv-mission-page${className ? ` ${className}` : ''}`}
+      aria-labelledby={`tv-mission-page-${page.id}`}
+    >
+      <header className="tv-mission-page-head">
+        <h2 id={`tv-mission-page-${page.id}`}>{page.title}</h2>
+      </header>
+      <div className="tv-mission-page-body">{children}</div>
     </section>
   )
 }
 
-function MissionExperience({ phase, number, seed }) {
+function SetupPage({ mission }) {
+  return (
+    <MissionPage page={MISSION_PAGES[0]} className="tv-mission-setup">
+      <ol className="tv-mission-steps">
+        {mission.setup.map((item) => (
+          <li key={item}>{item}</li>
+        ))}
+      </ol>
+    </MissionPage>
+  )
+}
+
+function PlayPage({ mission }) {
+  return (
+    <MissionPage page={MISSION_PAGES[1]} className="tv-mission-play">
+      <ol className="tv-mission-steps">
+        {mission.play.map((step) => (
+          <li key={step}>{step}</li>
+        ))}
+      </ol>
+    </MissionPage>
+  )
+}
+
+function ScoringPage({ mission }) {
+  return (
+    <MissionPage page={MISSION_PAGES[2]} className="tv-mission-scoring">
+      <p>{mission.scoring}</p>
+    </MissionPage>
+  )
+}
+
+function TimingPage({ mission }) {
+  const activity = mission.activity
+    .map((step) => `${step.label} ${formatClock(step.seconds)}`)
+    .join(', then ')
+  return (
+    <MissionPage page={MISSION_PAGES[3]} className="tv-mission-timing">
+      <p>{mission.roomTimer}</p>
+      {activity ? (
+        <p className="tv-mission-aside">Challenge clock: {activity}.</p>
+      ) : null}
+    </MissionPage>
+  )
+}
+
+function ChallengePage({ mission, material, complete, clock }) {
+  return (
+    <MissionPage page={MISSION_PAGES[4]} className="tv-mission-challenge">
+      <MissionMaterial
+        material={material}
+        complete={complete}
+        clock={clock}
+      />
+      {complete ? (
+        <p className="tv-challenge-score">{mission.scoring}</p>
+      ) : null}
+    </MissionPage>
+  )
+}
+
+function MissionExperience({ phase, number, seed, pageIndex }) {
   const mission = missionForNumber(number)
   const complete = phase === 'mission_complete'
   const material = missionMaterial(mission, number, seed)
   const clock = useActivityClock(mission.activity)
-  const cyclePosition = ((number - 1) % 4) + 1
+  const safePage = Math.min(
+    Math.max(0, Number.isInteger(pageIndex) ? pageIndex : 0),
+    MISSION_PAGE_COUNT - 1,
+  )
+  const page = MISSION_PAGES[safePage]
+
+  let content = null
+  if (page.id === 'setup') content = <SetupPage mission={mission} />
+  if (page.id === 'play') content = <PlayPage mission={mission} />
+  if (page.id === 'scoring') content = <ScoringPage mission={mission} />
+  if (page.id === 'timing') content = <TimingPage mission={mission} />
+  if (page.id === 'challenge')
+    content = (
+      <ChallengePage
+        mission={mission}
+        material={material}
+        complete={complete}
+        clock={clock}
+      />
+    )
 
   return (
     <section
@@ -339,89 +413,60 @@ function MissionExperience({ phase, number, seed }) {
       aria-labelledby="tv-mission-title"
     >
       <header className="tv-mission-head">
-        <p className="tv-mission-kicker">
-          {complete ? 'Mission complete' : 'Mission live'} · Mission {number} ·
-          cycle position {cyclePosition} of 4
+        <h1 id="tv-mission-title">
+          Mission {number} · {mission.title}
+        </h1>
+        <p className="tv-visually-hidden" role="status">
+          Page {safePage + 1} of {MISSION_PAGE_COUNT}: {page.title}
         </p>
-        <h1 id="tv-mission-title">{mission.title}</h1>
-        <p className="tv-mission-pitch">{mission.pitch}</p>
-        <p className="tv-mission-players">{mission.players}</p>
       </header>
-
-      <div className="tv-mission-layout">
-        <div className="tv-mission-main">
-          <section
-            className="tv-mission-material"
-            aria-label="Challenge material"
-          >
-            <div className="tv-mission-material-head">
-              <h2>{complete ? 'Check the result' : 'Challenge material'}</h2>
-            </div>
-            <MissionMaterial
-              material={material}
-              complete={complete}
-              clock={clock}
-            />
-          </section>
-
-          {complete ? (
-            <section className="tv-mission-card tv-mission-score">
-              <h2>Score window</h2>
-              <p className="tv-score-window">
-                30 seconds. Agree the score and write it down.
-              </p>
-              <p>{mission.scoring}</p>
-              <p className="tv-mission-honest">
-                The room timer keeps going through this window. A skip on any
-                phone or the TV affects everyone.
-              </p>
-            </section>
-          ) : (
-            <section className="tv-mission-card tv-mission-play">
-              <h2>How to play</h2>
-              <ol>
-                {mission.play.map((step) => (
-                  <li key={step}>{step}</li>
-                ))}
-              </ol>
-            </section>
-          )}
-        </div>
-
-        {complete ? null : (
-          <aside className="tv-mission-side">
-            <TVMissionPrepChecklist missionNumber={number} live />
-
-            <section className="tv-mission-card">
-              <h2>Scoring</h2>
-              <p>{mission.scoring}</p>
-              <p className="tv-mission-honest">
-                The group agrees the score and writes it down.
-              </p>
-            </section>
-
-            <section className="tv-mission-card">
-              <h2>Timing</h2>
-              <p>{mission.roomTimer}</p>
-              <p className="tv-mission-honest">
-                The room timer keeps running. A skip on any phone or the TV
-                affects everyone.
-              </p>
-            </section>
-          </aside>
-        )}
-      </div>
-
-      {complete ? null : (
-        <footer className="tv-mission-foot">
-          <p>{mission.note}</p>
-        </footer>
-      )}
+      <div className="tv-mission-pages">{content}</div>
     </section>
   )
 }
 
-export function TVMissionStage({ phase, missionNumber, seed = '' }) {
+export function TVMissionPageNav({ pageIndex, onChange }) {
+  const safePage = Math.min(
+    Math.max(0, Number.isInteger(pageIndex) ? pageIndex : 0),
+    MISSION_PAGE_COUNT - 1,
+  )
+
+  function changePage(index) {
+    if (index === safePage) return
+    onChange(index)
+    playTvMissionCue('page')
+  }
+
+  return (
+    <div className="tv-page-nav" role="group" aria-label="Mission pages">
+      <button
+        type="button"
+        className="tv-page-button"
+        aria-label="Previous mission page"
+        disabled={safePage === 0}
+        onClick={() => changePage(Math.max(0, safePage - 1))}
+      >
+        <ChevronLeft aria-hidden="true" size={24} strokeWidth={2} />
+      </button>
+      <button
+        type="button"
+        className="tv-page-button"
+        aria-label="Next mission page"
+        disabled={safePage >= MISSION_PAGE_COUNT - 1}
+        onClick={() => changePage(Math.min(MISSION_PAGE_COUNT - 1, safePage + 1))}
+      >
+        <ChevronRight aria-hidden="true" size={24} strokeWidth={2} />
+      </button>
+    </div>
+  )
+}
+
+export function TVMissionStage({
+  phase,
+  missionNumber,
+  seed = '',
+  pageIndex = 0,
+}) {
   if (phase !== 'mission' && phase !== 'mission_complete') return null
   const number = normalizeMissionNumber(missionNumber)
   return (
@@ -430,6 +475,7 @@ export function TVMissionStage({ phase, missionNumber, seed = '' }) {
       phase={phase}
       number={number}
       seed={seed}
+      pageIndex={pageIndex}
     />
   )
 }

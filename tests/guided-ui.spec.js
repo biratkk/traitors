@@ -125,7 +125,7 @@ test('TV displays the current prompt and player status without game controls', a
     page.getByRole('heading', { name: 'Alice, defend yourself' }),
   ).toBeVisible()
   await expect(page.locator('.game-timer')).toBeVisible()
-  await expect(page.getByRole('button', { name: /sound/i })).toBeVisible()
+  await expect(page.getByRole('group', { name: 'TV sound' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Leave' })).toBeVisible()
   await expect(page.getByText(/Your role:/)).toHaveCount(0)
   await expect(page.getByText('Room code:')).toBeVisible()
@@ -255,7 +255,10 @@ test('the TV plays a local cue when the phase changes', async ({ page }) => {
     )
     .toBeGreaterThan(armed)
 
-  const sound = page.getByRole('button', { name: /sound/i })
+  const sound = page.getByRole('button', {
+    name: 'TV sound',
+    exact: true,
+  })
   const before = await sound.getAttribute('aria-pressed')
   await sound.click()
   await expect(sound).not.toHaveAttribute('aria-pressed', before)
@@ -273,6 +276,9 @@ test('the TV starts the round table after the mission', async ({ page }) => {
       state.phaseEndsAt = new Date(Date.now() + 300_000).toISOString()
     }
   })
+  await expect(
+    page.getByRole('heading', { name: 'Challenge', exact: true }),
+  ).toBeVisible()
   await expect(
     page.getByRole('img', { name: /Four by four colour pattern/ }),
   ).toBeVisible()
