@@ -4,8 +4,6 @@ import { HostView, PlayerView, TVView } from './GameViews.jsx'
 import { supabase } from './lib/supabase.js'
 import './multiplayer.css'
 
-const SESSION_KEY = 'traitors-v2-session'
-
 async function rpc(name, args = {}, signal = null) {
   if (!supabase) throw new Error('The game server is not configured.')
   let query = supabase.rpc(name, args)
@@ -15,41 +13,85 @@ async function rpc(name, args = {}, signal = null) {
   return data
 }
 
-function readSession() {
-  try {
-    return JSON.parse(localStorage.getItem(SESSION_KEY))
-  } catch {
-    return null
-  }
-}
-
 function Entry({ onJoin }) {
   const [kind, setKind] = useState('')
   const [code, setCode] = useState('')
   const [name, setName] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const mounted = useRef(true)
+  const requestSequence = useRef(0)
+  const requestController = useRef(null)
+
+  const abortRequest = useCallback(() => {
+    requestSequence.current++
+    requestController.current?.abort()
+    requestController.current = null
+  }, [])
+
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+      abortRequest()
+    }
+  }, [abortRequest])
+
+  function cancelRequest() {
+    abortRequest()
+    setBusy(false)
+  }
+
+  async function enter(action) {
+    cancelRequest()
+    const request = ++requestSequence.current
+    const controller = new AbortController()
+    requestController.current = controller
+    setBusy(true)
+    setError('')
+    let timeout
+    try {
+      const result = await Promise.race([
+        action === 'create'
+          ? rpc('game_create', {}, controller.signal)
+          : rpc(
+              'game_join',
+              {
+                code_input: code,
+                kind_input: kind,
+                name_input: kind === 'player' ? name : null,
+                token_input: null,
+              },
+              controller.signal,
+            ),
+        new Promise((_, reject) => {
+          timeout = setTimeout(() => {
+            controller.abort()
+            reject(
+              new Error(
+                'Connection timed out. Check the connection and try again.',
+              ),
+            )
+          }, 5000)
+        }),
+      ])
+      if (request === requestSequence.current && mounted.current)
+        onJoin({ kind, ...result })
+    } catch (err) {
+      if (request === requestSequence.current && mounted.current)
+        setError(err.message)
+    } finally {
+      clearTimeout(timeout)
+      if (request === requestSequence.current) {
+        requestController.current = null
+        setBusy(false)
+      }
+    }
+  }
 
   async function submit(event) {
     event.preventDefault()
-    setBusy(true)
-    setError('')
-    try {
-      const result =
-        kind === 'tv'
-          ? await rpc('game_create')
-          : await rpc('game_join', {
-              code_input: code,
-              kind_input: kind,
-              name_input: kind === 'player' ? name : null,
-              token_input: null,
-            })
-      onJoin({ kind, ...result })
-    } catch (err) {
-      setError(err.message)
-    } finally {
-      setBusy(false)
-    }
+    await enter('join')
   }
 
   if (!kind)
@@ -79,29 +121,39 @@ function Entry({ onJoin }) {
       </main>
     )
 
-  return (
-    <main className="entry-screen">
-      <button
-        className="round-back"
-        onClick={() => {
-          setKind('')
-          setError('')
-        }}
-      >
-        <ArrowLeft size={20} /> Back
-      </button>
-      <form className="join-form" onSubmit={submit}>
-        <h1>
-          {kind === 'tv'
-            ? 'Start a game'
-            : kind === 'host'
-              ? 'Join as host'
-              : 'Join as a player'}
-        </h1>
-        {kind === 'tv' ? (
-          <p>Start the game on the TV. The room code will appear there.</p>
-        ) : (
-          <>
+  function back() {
+    cancelRequest()
+    setKind('')
+    setError('')
+  }
+
+  if (kind === 'tv')
+    return (
+      <main className="entry-screen">
+        <button className="round-back" onClick={back}>
+          <ArrowLeft size={20} /> Back
+        </button>
+        <section className="tv-entry">
+          <h1>Start or rejoin a game</h1>
+          <p>
+            Create a new game on the TV, or rejoin an existing game with its
+            room code.
+          </p>
+          {error && (
+            <p className="game-error" role="alert">
+              {error}
+            </p>
+          )}
+          <button
+            className="join-submit"
+            type="button"
+            disabled={busy}
+            onClick={() => enter('create')}
+          >
+            {busy ? 'Connecting...' : 'Create game'}
+          </button>
+          <form className="join-form" onSubmit={submit}>
+            <h2>Rejoin an existing game</h2>
             <label htmlFor="room-code">Room code</label>
             <input
               id="room-code"
@@ -112,19 +164,42 @@ function Entry({ onJoin }) {
               maxLength={6}
               required
             />
-            {kind === 'player' && (
-              <>
-                <label htmlFor="join-name">Your name</label>
-                <input
-                  id="join-name"
-                  value={name}
-                  onChange={(event) => setName(event.target.value)}
-                  maxLength={24}
-                  autoComplete="name"
-                  required
-                />
-              </>
-            )}
+            <button className="join-submit" disabled={busy}>
+              {busy ? 'Connecting...' : 'Rejoin game'}
+            </button>
+          </form>
+        </section>
+      </main>
+    )
+
+  return (
+    <main className="entry-screen">
+      <button className="round-back" onClick={back}>
+        <ArrowLeft size={20} /> Back
+      </button>
+      <form className="join-form" onSubmit={submit}>
+        <h1>{kind === 'host' ? 'Join as host' : 'Join as a player'}</h1>
+        <label htmlFor="room-code">Room code</label>
+        <input
+          id="room-code"
+          value={code}
+          onChange={(event) => setCode(event.target.value.toUpperCase())}
+          autoCapitalize="characters"
+          autoComplete="off"
+          maxLength={6}
+          required
+        />
+        {kind === 'player' && (
+          <>
+            <label htmlFor="join-name">Your name</label>
+            <input
+              id="join-name"
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              maxLength={24}
+              autoComplete="name"
+              required
+            />
           </>
         )}
         {error && (
@@ -133,7 +208,7 @@ function Entry({ onJoin }) {
           </p>
         )}
         <button className="join-submit" disabled={busy}>
-          {busy ? 'Connecting...' : kind === 'tv' ? 'Create game' : 'Join game'}
+          {busy ? 'Connecting...' : 'Join game'}
         </button>
       </form>
     </main>
@@ -141,18 +216,26 @@ function Entry({ onJoin }) {
 }
 
 export default function Multiplayer() {
-  const [session, setSession] = useState(readSession)
+  const [session, setSession] = useState(null)
   const [game, setGame] = useState(null)
   const [connection, setConnection] = useState('connecting')
   const [error, setError] = useState('')
+  const sessionRef = useRef(null)
   const requestSequence = useRef(0)
   const refreshInFlight = useRef(false)
+  const refreshController = useRef(null)
 
   const refresh = useCallback(async () => {
-    if (!session || refreshInFlight.current) return
+    if (
+      !session ||
+      refreshInFlight.current ||
+      sessionRef.current !== session
+    )
+      return
     refreshInFlight.current = true
     const request = ++requestSequence.current
     const controller = new AbortController()
+    refreshController.current = controller
     let timeout
     try {
       const result = await Promise.race([
@@ -173,19 +256,27 @@ export default function Multiplayer() {
           }, 5000)
         }),
       ])
-      if (request === requestSequence.current) {
+      if (
+        request === requestSequence.current &&
+        sessionRef.current === session
+      ) {
         setGame({ ...result, receivedAt: Date.now() })
         setConnection('connected')
         setError('')
       }
     } catch (err) {
-      if (request === requestSequence.current) {
+      if (
+        request === requestSequence.current &&
+        sessionRef.current === session
+      ) {
         setConnection('disconnected')
         setError(err.message)
       }
     } finally {
       clearTimeout(timeout)
-      refreshInFlight.current = false
+      if (refreshController.current === controller)
+        refreshController.current = null
+      if (request === requestSequence.current) refreshInFlight.current = false
     }
   }, [session])
 
@@ -207,16 +298,26 @@ export default function Multiplayer() {
     }
   }, [session, refresh])
 
+  function resetRequests() {
+    requestSequence.current++
+    refreshController.current?.abort()
+    refreshController.current = null
+    refreshInFlight.current = false
+  }
   function join(next) {
-    localStorage.setItem(SESSION_KEY, JSON.stringify(next))
+    resetRequests()
+    sessionRef.current = next
     setGame(null)
+    setConnection('connecting')
+    setError('')
     setSession(next)
   }
   function leave() {
-    requestSequence.current++
-    localStorage.removeItem(SESSION_KEY)
+    resetRequests()
+    sessionRef.current = null
     setSession(null)
     setGame(null)
+    setConnection('connecting')
     setError('')
   }
   async function command(action, value = null) {
@@ -247,7 +348,7 @@ export default function Multiplayer() {
           </p>
         )}
         <button className="round-back" onClick={leave}>
-          Back
+          Leave
         </button>
       </main>
     )
@@ -278,6 +379,8 @@ export default function Multiplayer() {
       <PlayerView
         game={game}
         connection={connection}
+        connectionError={error}
+        retry={refresh}
         vote={vote}
         chooseNight={chooseNight}
         lockNight={lockNight}
@@ -286,6 +389,24 @@ export default function Multiplayer() {
       />
     )
   if (session.kind === 'tv')
-    return <TVView game={game} session={session} connection={connection} />
-  return <HostView game={game} connection={connection} command={command} />
+    return (
+      <TVView
+        game={game}
+        session={session}
+        connection={connection}
+        connectionError={error}
+        retry={refresh}
+        leave={leave}
+      />
+    )
+  return (
+    <HostView
+      game={game}
+      connection={connection}
+      connectionError={error}
+      retry={refresh}
+      command={command}
+      leave={leave}
+    />
+  )
 }

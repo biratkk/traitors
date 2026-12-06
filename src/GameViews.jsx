@@ -114,16 +114,44 @@ function PlayerList({ players }) {
   )
 }
 
-export function TVView({ game, session, connection }) {
+function GameAlert({ error, retry }) {
+  if (!error) return null
+  const expired = /expired/i.test(error)
+  return (
+    <div className="game-alert" role="alert">
+      <p>{error}</p>
+      {!expired && (
+        <button className="game-alert-retry" type="button" onClick={retry}>
+          Try again
+        </button>
+      )}
+    </div>
+  )
+}
+
+export function TVView({
+  game,
+  session,
+  connection,
+  connectionError,
+  retry,
+  leave,
+}) {
   const timer = useCountdown(game)
   const message = phaseMessage(game)
   return (
     <main className="tv-view">
       <section className="tv-prompt">
-        <div className="tv-meta">
-          Room code: <strong>{session.code}</strong> ·{' '}
-          {connection === 'connected' ? 'Connected' : 'Reconnecting...'}
+        <div className="tv-top">
+          <div className="tv-meta">
+            Room code: <strong>{session.code}</strong> ·{' '}
+            {connection === 'connected' ? 'Connected' : 'Reconnecting...'}
+          </div>
+          <button className="leave-button" type="button" onClick={leave}>
+            Leave
+          </button>
         </div>
+        <GameAlert error={connectionError} retry={retry} />
         <div className="tv-message">
           <h1>{message.title}</h1>
           <p>{message.detail}</p>
@@ -141,7 +169,14 @@ export function TVView({ game, session, connection }) {
   )
 }
 
-export function HostView({ game, connection, command }) {
+export function HostView({
+  game,
+  connection,
+  connectionError,
+  retry,
+  command,
+  leave,
+}) {
   const [count, setCount] = useState(2)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -162,8 +197,16 @@ export function HostView({ game, connection, command }) {
   }
   return (
     <main className="host-screen">
-      <div className="host-header">
-        {connection === 'connected' ? 'Connected' : 'Reconnecting...'}
+      <div className="host-top">
+        <div className="host-header">
+          <span>
+            {connection === 'connected' ? 'Connected' : 'Reconnecting...'}
+          </span>
+          <button className="leave-button" type="button" onClick={leave}>
+            Leave
+          </button>
+        </div>
+        <GameAlert error={connectionError} retry={retry} />
       </div>
       <div className="host-content">
         <section className="host-main">
@@ -249,6 +292,8 @@ export function HostView({ game, connection, command }) {
 export function PlayerView({
   game,
   connection,
+  connectionError,
+  retry,
   vote,
   chooseNight,
   lockNight,
@@ -345,6 +390,7 @@ export function PlayerView({
         </span>
         <button onClick={leave}>Leave</button>
       </div>
+      <GameAlert error={connectionError} retry={retry} />
       <div className="player-summary">
         <h1>{self.name}</h1>
         <p>Status: {self.status}</p>

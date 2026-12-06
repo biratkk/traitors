@@ -9,31 +9,83 @@ const players = [
   { id: 'd', name: 'Dana', status: 'alive', connected: true },
 ]
 
-async function mockGame(page, kind, state, onCommand = () => {}) {
-  await page.addInitScript(
-    (session) => {
-      localStorage.setItem('traitors-v2-session', JSON.stringify(session))
-    },
-    {
-      kind,
-      code: 'ABC123',
-      token: 'test-token',
-      name: kind === 'player' ? 'Charlie' : undefined,
-    },
-  )
+async function joinThroughUi(page, kind) {
+  const role = kind === 'tv' ? 'TV' : kind === 'host' ? 'Host' : 'Player'
+  await page.getByRole('button', { name: role, exact: true }).click()
+  if (kind === 'tv') {
+    await page.getByRole('button', { name: 'Create game' }).click()
+    return
+  }
+  await page.getByLabel('Room code').fill('ABC123')
+  if (kind === 'player') await page.getByLabel('Your name').fill('Charlie')
+  await page.getByRole('button', { name: 'Join game' }).click()
+}
+
+async function mockGame(
+  page,
+  kind,
+  state,
+  onCommand = () => {},
+  {
+    join = true,
+    joinError = () => '',
+    createError = () => '',
+    stateError = () => '',
+    joinDelay = () => 0,
+    createDelay = () => 0,
+    stateDelay = () => 0,
+    onRequest = () => {},
+  } = {},
+) {
+  async function respond(route, response, delay) {
+    if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay))
+    try {
+      await route.fulfill(response)
+    } catch (error) {
+      if (delay === 0) throw error
+    }
+  }
+
   await page.route('**/rest/v1/rpc/**', async (route) => {
     const method = route.request().url().split('/').pop()
     const body = route.request().postDataJSON()
-    if (method === 'game2_state') {
-      await route.fulfill({
-        json: { ...state, serverTime: new Date().toISOString() },
-      })
+    onRequest(method, body)
+    if (method === 'game_create') {
+      const message = createError()
+      await respond(
+        route,
+        message
+          ? { status: 400, json: { message, code: 'P0001' } }
+          : { json: { code: 'ABC123', token: 'test-token' } },
+        createDelay(),
+      )
+    } else if (method === 'game_join') {
+      const message = joinError()
+      await respond(
+        route,
+        message
+          ? { status: 400, json: { message, code: 'P0001' } }
+          : {
+              json:
+                kind === 'player'
+                  ? { code: 'ABC123', name: 'Charlie' }
+                  : { code: 'ABC123', token: 'test-token' },
+            },
+        joinDelay(),
+      )
+    } else if (method === 'game2_state') {
+      const message = stateError()
+      const response = message
+        ? { status: 400, json: { message, code: 'P0001' } }
+        : { json: { ...state, serverTime: new Date().toISOString() } }
+      await respond(route, response, stateDelay())
     } else {
       onCommand(method, body)
       await route.fulfill({ json: null })
     }
   })
   await page.goto('/')
+  if (join) await joinThroughUi(page, kind)
 }
 
 function baseState(phase) {
@@ -54,7 +106,7 @@ function baseState(phase) {
   }
 }
 
-test('TV displays the current prompt and player status without controls', async ({
+test('TV displays the current prompt and player status without game controls', async ({
   page,
 }) => {
   const state = baseState('defense')
@@ -65,7 +117,8 @@ test('TV displays the current prompt and player status without controls', async 
     page.getByRole('heading', { name: 'Alice, defend yourself' }),
   ).toBeVisible()
   await expect(page.locator('.game-timer')).toBeVisible()
-  await expect(page.getByRole('button')).toHaveCount(0)
+  await expect(page.getByRole('button')).toHaveCount(1)
+  await expect(page.getByRole('button', { name: 'Leave' })).toBeVisible()
   await expect(page.getByText('Room code:')).toBeVisible()
   await expect(page.locator('.status-card')).toHaveCount(4)
   const sizes = await page.evaluate(() => ({
@@ -90,6 +143,8 @@ test('TV displays the current prompt and player status without controls', async 
   await expect(page.getByText(/Bob was murdered/)).toBeVisible({
     timeout: 10_000,
   })
+  await page.getByRole('button', { name: 'Leave' }).click()
+  await expect(page.getByRole('heading', { name: 'I am...' })).toBeVisible()
 })
 
 test('a revote offers only tied players and the selected player reveals privately', async ({
@@ -127,6 +182,8 @@ test('a revote offers only tied players and the selected player reveals privatel
   await expect(page.getByText('You have been banished.')).toBeVisible({
     timeout: 10_000,
   })
+  await page.getByRole('button', { name: 'Leave' }).click()
+  await expect(page.getByRole('heading', { name: 'I am...' })).toBeVisible()
 })
 
 test('traitors see each other’s choices and lock only after agreement', async ({
@@ -292,10 +349,310 @@ test('host starts the round table after the mission', async ({ page }) => {
     page.getByRole('heading', { name: 'Mission complete' }),
   ).toBeVisible()
   await expect(page.locator('.game-timer')).toHaveCount(0)
-  await expect(page.getByRole('button')).toHaveCount(1)
+  await expect(
+    page.getByRole('button', { name: 'Start round table' }),
+  ).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Leave' })).toBeVisible()
   await page.getByRole('button', { name: 'Start round table' }).click()
   await expect(
     page.getByRole('heading', { name: 'The round table' }),
   ).toBeVisible()
   await expect(page.locator('.game-timer')).toBeVisible()
+  await page.getByRole('button', { name: 'Leave' }).click()
+  await expect(page.getByRole('heading', { name: 'I am...' })).toBeVisible()
+})
+
+test('an old saved identity does not skip the landing screen', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      'traitors-v2-session',
+      JSON.stringify({ kind: 'tv', code: 'OLD123', token: 'old-token' }),
+    )
+  })
+  await mockGame(page, 'player', baseState('ready'), () => {}, { join: false })
+  await expect(page.getByRole('heading', { name: 'I am...' })).toBeVisible()
+  await joinThroughUi(page, 'player')
+  await expect(
+    page.getByText('Look at the TV and wait for the host.'),
+  ).toBeVisible()
+})
+
+test('a reload returns to the landing screen and the player joins again', async ({
+  page,
+}) => {
+  await mockGame(page, 'player', baseState('ready'))
+  await expect(
+    page.getByText('Look at the TV and wait for the host.'),
+  ).toBeVisible()
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'I am...' })).toBeVisible()
+  await joinThroughUi(page, 'player')
+  await expect(
+    page.getByText('Look at the TV and wait for the host.'),
+  ).toBeVisible()
+})
+
+test('tabs in one browser context choose independent roles', async ({
+  browser,
+}) => {
+  const context = await browser.newContext({
+    baseURL: 'http://127.0.0.1:4173',
+    serviceWorkers: 'block',
+  })
+  try {
+    const host = await context.newPage()
+    const player = await context.newPage()
+    await mockGame(host, 'host', baseState('lobby'))
+    await mockGame(player, 'player', baseState('lobby'))
+    await expect(
+      host.getByRole('button', { name: 'Assign roles' }),
+    ).toBeVisible()
+    await expect(
+      player.getByText('Look at the TV and wait for the host.'),
+    ).toBeVisible()
+    await expect(host.getByRole('button', { name: 'Leave' })).toBeVisible()
+    await expect(player.getByRole('button', { name: 'Leave' })).toBeVisible()
+  } finally {
+    await context.close()
+  }
+})
+
+test('an expired room code shows a join error and can be retried', async ({
+  page,
+}) => {
+  let joinError = 'This game has expired. Create a new game.'
+  await mockGame(page, 'player', baseState('ready'), () => {}, {
+    join: false,
+    joinError: () => joinError,
+  })
+  await page.getByRole('button', { name: 'Player', exact: true }).click()
+  await page.getByLabel('Room code').fill('OLD123')
+  await page.getByLabel('Your name').fill('Charlie')
+  await page.getByRole('button', { name: 'Join game' }).click()
+  await expect(page.getByRole('alert')).toContainText(
+    'This game has expired',
+  )
+  joinError = ''
+  await page.getByLabel('Room code').fill('ABC123')
+  await page.getByRole('button', { name: 'Join game' }).click()
+  await expect(
+    page.getByText('Look at the TV and wait for the host.'),
+  ).toBeVisible()
+})
+
+test('a terminal polling expiry is visible with leave and no retry', async ({
+  page,
+}) => {
+  let pollingError = ''
+  await mockGame(page, 'host', baseState('ready'), () => {}, {
+    stateError: () => pollingError,
+  })
+  await expect(
+    page.getByRole('heading', { name: 'The mission awaits' }),
+  ).toBeVisible()
+  pollingError = 'This game has expired. Create a new game.'
+  await expect(page.getByRole('alert')).toContainText('This game has expired', {
+    timeout: 10_000,
+  })
+  await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Leave' })).toBeVisible()
+  await page.getByRole('button', { name: 'Leave' }).click()
+  await expect(page.getByRole('heading', { name: 'I am...' })).toBeVisible()
+})
+
+test('a transient polling error retries and clears the alert', async ({
+  page,
+}) => {
+  let pollingError = ''
+  await mockGame(page, 'host', baseState('ready'), () => {}, {
+    stateError: () => pollingError,
+  })
+  await expect(
+    page.getByRole('heading', { name: 'The mission awaits' }),
+  ).toBeVisible()
+  pollingError = 'Connection timed out. Check the connection and try again.'
+  await expect(page.getByRole('alert')).toContainText('Connection timed out', {
+    timeout: 10_000,
+  })
+  pollingError = ''
+  await page.getByRole('button', { name: 'Try again' }).click()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await expect(
+    page.getByRole('heading', { name: 'The mission awaits' }),
+  ).toBeVisible()
+})
+
+test('the TV rejoins with game_join and Leave keeps the game', async ({
+  page,
+}) => {
+  const requests = []
+  await mockGame(page, 'tv', baseState('lobby'), () => {}, {
+    onRequest: (method, body) => requests.push({ method, body }),
+  })
+  await expect(page.getByText(/Room code:/)).toContainText('ABC123')
+  await page.getByRole('button', { name: 'Leave' }).click()
+  await expect(page.getByRole('heading', { name: 'I am...' })).toBeVisible()
+  expect(requests.some((request) => request.method === 'game_close')).toBe(
+    false,
+  )
+  await page.getByRole('button', { name: 'TV', exact: true }).click()
+  await page.getByLabel('Room code').fill('XYZ987')
+  await page.getByRole('button', { name: 'Rejoin game' }).click()
+  const joinRequest = requests.find(
+    (request) => request.method === 'game_join',
+  )
+  expect(joinRequest?.body).toMatchObject({
+    code_input: 'XYZ987',
+    kind_input: 'tv',
+    token_input: null,
+  })
+  await expect(page.getByText(/Room code:/)).toContainText('ABC123')
+  await expect(page.getByRole('button', { name: 'Leave' })).toBeVisible()
+})
+
+test('Back during deferred join or create ignores late results and errors', async ({
+  page,
+}) => {
+  const state = baseState('ready')
+  await mockGame(page, 'player', state, () => {}, {
+    join: false,
+    joinDelay: () => 500,
+    createDelay: () => 500,
+    createError: () => 'This game has expired. Create a new game.',
+  })
+
+  await page.getByRole('button', { name: 'Player', exact: true }).click()
+  await page.getByLabel('Room code').fill('ABC123')
+  await page.getByLabel('Your name').fill('Charlie')
+  await page.getByRole('button', { name: 'Join game' }).click()
+  await page.getByRole('button', { name: 'Back' }).click()
+  await expect(page.getByRole('heading', { name: 'I am...' })).toBeVisible()
+  await page.waitForTimeout(700)
+  await expect(page.getByRole('heading', { name: 'I am...' })).toBeVisible()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+
+  await page.getByRole('button', { name: 'TV', exact: true }).click()
+  await page.getByRole('button', { name: 'Create game' }).click()
+  await page.getByRole('button', { name: 'Back' }).click()
+  await expect(page.getByRole('heading', { name: 'I am...' })).toBeVisible()
+  await page.waitForTimeout(700)
+  await page.getByRole('button', { name: 'TV', exact: true }).click()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+})
+
+test('a join timeout shows an actionable error and can be retried', async ({
+  page,
+}) => {
+  let attempts = 0
+  await mockGame(page, 'player', baseState('ready'), () => {}, {
+    join: false,
+    joinDelay: () => {
+      attempts += 1
+      return attempts === 1 ? 6000 : 0
+    },
+  })
+  await page.getByRole('button', { name: 'Player', exact: true }).click()
+  await page.getByLabel('Room code').fill('ABC123')
+  await page.getByLabel('Your name').fill('Charlie')
+  await page.getByRole('button', { name: 'Join game' }).click()
+  await expect(page.getByRole('alert')).toContainText('Connection timed out', {
+    timeout: 8000,
+  })
+  await page.getByRole('button', { name: 'Join game' }).click()
+  await expect(
+    page.getByText('Look at the TV and wait for the host.'),
+  ).toBeVisible()
+})
+
+test('a late state poll cannot overwrite after Leave and rejoin', async ({
+  page,
+}) => {
+  const state = baseState('ready')
+  let delayNextState = false
+  let stateRequestStarted
+  const delayedState = new Promise((resolve) => {
+    stateRequestStarted = resolve
+  })
+  await mockGame(page, 'player', state, () => {}, {
+    stateDelay: () => {
+      if (!delayNextState) return 0
+      delayNextState = false
+      stateRequestStarted()
+      return 1500
+    },
+  })
+  await expect(
+    page.getByText('Look at the TV and wait for the host.'),
+  ).toBeVisible()
+
+  delayNextState = true
+  await delayedState
+  state.phase = 'discussion'
+  await page.getByRole('button', { name: 'Leave' }).click()
+  await expect(page.getByRole('heading', { name: 'I am...' })).toBeVisible()
+  await page.getByRole('button', { name: 'Player', exact: true }).click()
+  await page.getByLabel('Room code').fill('ABC123')
+  await page.getByLabel('Your name').fill('Charlie')
+  await page.getByRole('button', { name: 'Join game' }).click()
+  await expect(
+    page.getByText('Discuss who should be banished. Watch the TV for the timer.'),
+  ).toBeVisible()
+  await page.waitForTimeout(1700)
+  await expect(
+    page.getByText('Discuss who should be banished. Watch the TV for the timer.'),
+  ).toBeVisible()
+  await expect(
+    page.getByText('Look at the TV and wait for the host.'),
+  ).toHaveCount(0)
+})
+
+test('a player rejoins with the same vote after reload', async ({ page }) => {
+  const state = baseState('vote')
+  await mockGame(page, 'player', state, (method) => {
+    if (method === 'game2_vote') state.voted = true
+  })
+  await page.getByRole('button', { name: 'Alice', exact: true }).click()
+  await expect(
+    page.getByText('Your vote is locked. Wait for the other players.'),
+  ).toBeVisible()
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'I am...' })).toBeVisible()
+  await joinThroughUi(page, 'player')
+  await expect(
+    page.getByText('Your vote is locked. Wait for the other players.'),
+  ).toBeVisible()
+})
+
+test('host and TV screens do not render secret roles from state', async ({
+  browser,
+}) => {
+  const context = await browser.newContext({
+    baseURL: 'http://127.0.0.1:4173',
+    serviceWorkers: 'block',
+  })
+  try {
+    const state = baseState('ready')
+    state.players = players.map((player, index) => ({
+      ...player,
+      role: index < 2 ? 'traitor' : 'faithful',
+    }))
+    const host = await context.newPage()
+    const tv = await context.newPage()
+    await mockGame(host, 'host', state)
+    await mockGame(tv, 'tv', state)
+    await expect(
+      host.getByRole('heading', { name: 'The mission awaits' }),
+    ).toBeVisible()
+    await expect(
+      tv.getByRole('heading', { name: 'The mission awaits' }),
+    ).toBeVisible()
+    await expect(
+      host.getByText(/Your role:|Traitor|Faithful/),
+    ).toHaveCount(0)
+    await expect(tv.getByText(/Your role:|Traitor|Faithful/)).toHaveCount(0)
+  } finally {
+    await context.close()
+  }
 })
