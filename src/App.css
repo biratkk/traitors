@@ -1,10 +1,7 @@
 :root {
-  font-family:
-    system-ui,
-    -apple-system,
-    sans-serif;
-  color: #fff;
-  background: #151820;
+  font-family: var(--font-ui);
+  color: var(--text-on-dark);
+  background: var(--ink-950);
   font-synthesis: none;
 }
 * {
@@ -13,6 +10,7 @@
 body {
   margin: 0;
   min-width: 320px;
+  background: var(--ink-950);
 }
 button,
 input {
@@ -23,7 +21,7 @@ button {
 }
 button:focus-visible,
 input:focus-visible {
-  outline: 3px solid white;
+  outline: 3px solid var(--brass);
   outline-offset: 2px;
 }
 .dashboard {

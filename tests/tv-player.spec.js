@@ -443,6 +443,83 @@ test('the phone layout keeps its controls on screen', async ({ page }) => {
   }
 })
 
+test('the player footer stays in flow and does not cover content', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 640 })
+  const state = gameState('discussion', {
+    phaseEndsAt: inSeconds(300),
+    canSkipTimer: true,
+  })
+  await mockGame(page, 'player', state)
+  const footer = page.locator('.pv-footer')
+  await footer.scrollIntoViewIfNeeded()
+  const position = await footer.evaluate(
+    (element) => getComputedStyle(element).position,
+  )
+  expect(position).not.toBe('sticky')
+  expect(position).not.toBe('fixed')
+  const instructionBox = await page.locator('.pv-instruction').boundingBox()
+  const footerBox = await footer.boundingBox()
+  expect(instructionBox).not.toBeNull()
+  expect(footerBox).not.toBeNull()
+  expect(instructionBox.y + instructionBox.height).toBeLessThanOrEqual(
+    footerBox.y + 1,
+  )
+})
+
+test('the TV player rail keeps readable rows and distinct tokens', async ({
+  page,
+}) => {
+  const state = gameState('mission', {
+    phaseEndsAt: inSeconds(300),
+    missionNumber: 1,
+  })
+  await mockGame(page, 'tv', state)
+  const cards = page.locator('.status-card')
+  await expect(cards).toHaveCount(4)
+  const heights = await cards.evaluateAll((elements) =>
+    elements.map((element) => element.getBoundingClientRect().height),
+  )
+  for (const height of heights) expect(height).toBeGreaterThanOrEqual(44)
+  const colors = await page
+    .locator('.status-card .player-token')
+    .evaluateAll((elements) =>
+      elements.map((element) => getComputedStyle(element).backgroundColor),
+    )
+  expect(new Set(colors).size).toBe(4)
+})
+
+test('player tokens match between the TV and the phone ballot', async ({
+  browser,
+}) => {
+  const context = await browser.newContext({
+    baseURL: test.info().project.use.baseURL,
+    serviceWorkers: 'block',
+  })
+  try {
+    const state = gameState('vote', {
+      candidates: [],
+      voted: false,
+      canSkipTimer: false,
+    })
+    const tv = await context.newPage()
+    const player = await context.newPage()
+    await mockGame(tv, 'tv', state)
+    await mockGame(player, 'player', state)
+
+    const tvColor = await tv
+      .locator('.player-token[data-player-id="a"]')
+      .evaluate((element) => getComputedStyle(element).backgroundColor)
+    const phoneColor = await player
+      .locator('.pv-target .player-token[data-player-id="a"]')
+      .evaluate((element) => getComputedStyle(element).backgroundColor)
+    expect(phoneColor).toBe(tvColor)
+  } finally {
+    await context.close()
+  }
+})
+
 test('a TV rejoin keeps the room code and offers no role control', async ({
   page,
 }) => {

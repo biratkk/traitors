@@ -14,9 +14,10 @@ npm run dev
 Open the URL that Vite prints. Add Supabase configuration before starting a shared game. New games start with no players.
 
 ```bash
-npm run build    # Build the app into dist/
-npm run preview  # Serve the production build locally
-npm run lint     # Run Oxlint
+npm run build      # Build the app into dist/
+npm run preview    # Serve the production build locally
+npm run lint       # Run Oxlint
+npm run typecheck  # Check TypeScript types
 ```
 
 ## Run the tests
@@ -28,7 +29,7 @@ npx playwright install chromium firefox
 npm test
 ```
 
-GitHub Actions runs lint, the database SQL tests, and the browser tests on pushes and pull requests. The database job applies all migrations to a local PostgreSQL service, then runs each file in `supabase/tests/` inside its own transaction and rolls it back. The Vercel deployment is separate from the GitHub Actions workflow.
+GitHub Actions runs typecheck, lint, the database SQL tests, and the browser tests on pushes and pull requests. The database job applies all migrations to a local PostgreSQL service, then runs each file in `supabase/tests/` inside its own transaction and rolls it back. The Vercel deployment is separate from the GitHub Actions workflow.
 
 ## Run a game
 
@@ -63,10 +64,11 @@ Installation adds a home-screen icon. Test the full flow on the target devices b
 
 | Path | Purpose |
 | --- | --- |
-| `src/Multiplayer.jsx` | Landing, TV and player join flow, in-tab participant identity, and server requests |
-| `src/GameViews.jsx` | Shared TV and player screens |
+| `src/Multiplayer.tsx` | Landing, TV and player join flow, in-tab participant identity, and server requests |
+| `src/GameViews.tsx` | Shared TV and player screens |
 | `src/tv/` | TV mission pages, material, local stopwatches, and synthesized sound cues |
-| `src/App.jsx` | Legacy v1 host dashboard, used only by the isolated test build |
+| `src/App.tsx` | Legacy v1 host dashboard, used only by the isolated test build |
+| `src/theme.css`, `src/gameTypes.ts`, and `src/playerColors.ts` | Shared theme tokens, game-state types, and player token colours |
 | `src/App.css` and `src/multiplayer.css` | Layout and styles |
 | `src/sounds.json` | Legacy soundboard labels and file paths |
 | `public/sounds/` | Legacy bundled audio and source credits |
@@ -77,7 +79,7 @@ Installation adds a home-screen icon. Test the full flow on the target devices b
 | `docs/GLOSSARY.md` | Game and application terms |
 | `docs/GOAL.md` | Original game brief and planned flow |
 
-The app uses React, Vite, and Lucide icons. The shared TV cues are synthesized in `src/tv/`. The legacy dashboard uses bundled sound effects from Mixkit; see `public/sounds/CREDITS.md` for the license link and credits.
+The app uses React, Vite, TypeScript, and Lucide icons. The shared TV cues are synthesized in `src/tv/`. The legacy dashboard uses bundled sound effects from Mixkit; see `public/sounds/CREDITS.md` for the license link and credits.
 
 ## Current limits
 
@@ -99,7 +101,7 @@ The shared game needs a network connection. There is no offline guarantee.
 
 ## Legacy dashboard
 
-The v1 host dashboard in `src/App.jsx` is kept only for the isolated test build. It has local player controls, a soundboard, and bundled sound effects. `src/main.jsx` loads it only when `VITE_E2E_LEGACY=true` and the URL includes `?local-preview`. It is not part of the shared TV and player game.
+The v1 host dashboard in `src/App.tsx` is kept only for the isolated test build. It has local player controls, a soundboard, and bundled sound effects. `src/main.tsx` loads it only when `VITE_E2E_LEGACY=true` and the URL includes `?local-preview`. It is not part of the shared TV and player game.
 
 ![The legacy host dashboard with game controls and sample players](public/home.png)
 

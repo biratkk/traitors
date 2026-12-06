@@ -1,28 +1,52 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import type { FormEvent } from 'react'
 import { ArrowLeft, Monitor, Users } from 'lucide-react'
-import { PlayerView, TVView } from './GameViews.jsx'
+import { PlayerView, TVView } from './GameViews.tsx'
 import { supabase } from './lib/supabase.js'
 import { useTvMissionAudio } from './tv/useTvMissionAudio.js'
+import type {
+  Connection,
+  ControlResult,
+  GameState,
+  GameStateResponse,
+  JoinResult,
+  Session,
+  SessionKind,
+  TvAudio,
+} from './gameTypes.ts'
 import './multiplayer.css'
 
-async function rpc(name, args = {}, signal = null) {
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+async function rpc<T>(
+  name: string,
+  args: Record<string, unknown> = {},
+  signal: AbortSignal | null = null,
+): Promise<T> {
   if (!supabase) throw new Error('The game server is not configured.')
   let query = supabase.rpc(name, args)
   if (signal) query = query.abortSignal(signal)
   const { data, error } = await query
   if (error) throw new Error(error.message)
-  return data
+  return data as T
 }
 
-function Entry({ onJoin, onActivateAudio }) {
-  const [kind, setKind] = useState('')
+interface EntryProps {
+  onJoin: (session: Session) => void
+  onActivateAudio: () => Promise<boolean>
+}
+
+function Entry({ onJoin, onActivateAudio }: EntryProps) {
+  const [kind, setKind] = useState<SessionKind | ''>('')
   const [code, setCode] = useState('')
   const [name, setName] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const mounted = useRef(true)
   const requestSequence = useRef(0)
-  const requestController = useRef(null)
+  const requestController = useRef<AbortController | null>(null)
 
   const abortRequest = useCallback(() => {
     requestSequence.current++
@@ -43,19 +67,19 @@ function Entry({ onJoin, onActivateAudio }) {
     setBusy(false)
   }
 
-  async function enter(action) {
+  async function enter(action: 'create' | 'join') {
     cancelRequest()
     const request = ++requestSequence.current
     const controller = new AbortController()
     requestController.current = controller
     setBusy(true)
     setError('')
-    let timeout
+    let timeout: ReturnType<typeof setTimeout> | undefined
     try {
-      const result = await Promise.race([
+      const result = await Promise.race<JoinResult>([
         action === 'create'
-          ? rpc('game_create', {}, controller.signal)
-          : rpc(
+          ? rpc<JoinResult>('game_create', {}, controller.signal)
+          : rpc<JoinResult>(
               'game_join',
               {
                 code_input: code,
@@ -65,7 +89,7 @@ function Entry({ onJoin, onActivateAudio }) {
               },
               controller.signal,
             ),
-        new Promise((_, reject) => {
+        new Promise<JoinResult>((_, reject) => {
           timeout = setTimeout(() => {
             controller.abort()
             reject(
@@ -76,11 +100,16 @@ function Entry({ onJoin, onActivateAudio }) {
           }, 5000)
         }),
       ])
-      if (request === requestSequence.current && mounted.current)
-        onJoin({ kind, ...result })
+      if (request === requestSequence.current && mounted.current && kind)
+        onJoin({
+          kind,
+          code: result.code,
+          name: result.name ?? null,
+          token: result.token ?? null,
+        })
     } catch (err) {
       if (request === requestSequence.current && mounted.current)
-        setError(err.message)
+        setError(errorMessage(err))
     } finally {
       clearTimeout(timeout)
       if (request === requestSequence.current) {
@@ -90,12 +119,12 @@ function Entry({ onJoin, onActivateAudio }) {
     }
   }
 
-  async function submitPlayer(event) {
+  async function submitPlayer(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     await enter('join')
   }
 
-  async function submitTv(event) {
+  async function submitTv(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     onActivateAudio()
     await enter('join')
@@ -220,17 +249,19 @@ function Entry({ onJoin, onActivateAudio }) {
 }
 
 export default function Multiplayer() {
-  const [session, setSession] = useState(null)
-  const [game, setGame] = useState(null)
-  const [connection, setConnection] = useState('connecting')
+  const [session, setSession] = useState<Session | null>(null)
+  const [game, setGame] = useState<GameState | null>(null)
+  const [connection, setConnection] = useState<Connection>('connecting')
   const [error, setError] = useState('')
-  const sessionRef = useRef(null)
+  const sessionRef = useRef<Session | null>(null)
   const requestSequence = useRef(0)
   const refreshInFlight = useRef(false)
-  const refreshController = useRef(null)
-  const audio = useTvMissionAudio(session?.kind === 'tv' ? game : null)
+  const refreshController = useRef<AbortController | null>(null)
+  const audio = useTvMissionAudio(
+    session?.kind === 'tv' ? game : null,
+  ) as TvAudio
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (): Promise<GameStateResponse | null> => {
     if (
       !session ||
       refreshInFlight.current ||
@@ -241,10 +272,10 @@ export default function Multiplayer() {
     const request = ++requestSequence.current
     const controller = new AbortController()
     refreshController.current = controller
-    let timeout
+    let timeout: ReturnType<typeof setTimeout> | undefined
     try {
-      const result = await Promise.race([
-        rpc(
+      const result = await Promise.race<GameStateResponse>([
+        rpc<GameStateResponse>(
           'game2_state',
           {
             code_input: session.code,
@@ -254,7 +285,7 @@ export default function Multiplayer() {
           },
           controller.signal,
         ),
-        new Promise((_, reject) => {
+        new Promise<GameStateResponse>((_, reject) => {
           timeout = setTimeout(() => {
             controller.abort()
             reject(new Error('Connection timed out'))
@@ -276,7 +307,7 @@ export default function Multiplayer() {
         sessionRef.current === session
       ) {
         setConnection('disconnected')
-        setError(err.message)
+        setError(errorMessage(err))
       }
       return null
     } finally {
@@ -311,7 +342,7 @@ export default function Multiplayer() {
     refreshController.current = null
     refreshInFlight.current = false
   }
-  function join(next) {
+  function join(next: Session) {
     resetRequests()
     sessionRef.current = next
     setGame(null)
@@ -328,8 +359,9 @@ export default function Multiplayer() {
     setConnection('connecting')
     setError('')
   }
-  async function command(action, value = null) {
-    const result = await rpc('game2_control', {
+  async function command(action: string, value: string | null = null) {
+    if (!session) throw new Error('No active session.')
+    const result = await rpc<ControlResult>('game2_control', {
       code_input: session.code,
       token_input: session.token,
       command_input: action,
@@ -346,10 +378,11 @@ export default function Multiplayer() {
     await refresh()
     return result
   }
-  async function startGame(count) {
+  async function startGame(count: number) {
     await command('start_game', String(count))
   }
-  async function vote(target) {
+  async function vote(target?: string) {
+    if (!session || !target) return
     await rpc('game2_vote', {
       code_input: session.code,
       name_input: session.name,
@@ -372,7 +405,8 @@ export default function Multiplayer() {
         </button>
       </main>
     )
-  async function chooseNight(target) {
+  async function chooseNight(target?: string) {
+    if (!session || !target) return
     await rpc('game2_night_choice', {
       code_input: session.code,
       name_input: session.name,
@@ -381,6 +415,7 @@ export default function Multiplayer() {
     await refresh()
   }
   async function lockNight() {
+    if (!session) return
     await rpc('game2_night_lock', {
       code_input: session.code,
       name_input: session.name,
@@ -388,6 +423,7 @@ export default function Multiplayer() {
     await refresh()
   }
   async function reveal() {
+    if (!session) return
     await rpc('game2_reveal', {
       code_input: session.code,
       name_input: session.name,
@@ -395,7 +431,8 @@ export default function Multiplayer() {
     await refresh()
   }
   async function skipTimer() {
-    const result = await rpc('game2_player_skip', {
+    if (!session) return
+    const result = await rpc<ControlResult>('game2_player_skip', {
       code_input: session.code,
       name_input: session.name,
       expected_phase: game?.phase ?? null,
