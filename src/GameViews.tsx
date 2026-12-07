@@ -166,7 +166,7 @@ function PlayerList({ players }: { players: Player[] }) {
     >
       {players.map((player) => (
         <div
-          className={`status-card ${player.status === 'alive' ? 'status-alive-card' : 'status-out-card'}`}
+          className={`status-card ${player.status === 'alive' ? 'status-alive-card' : 'status-out-card'} ${player.connected ? 'is-connected' : 'is-offline'}`}
           key={player.id}
         >
           <PlayerToken id={player.id} name={player.name} />
