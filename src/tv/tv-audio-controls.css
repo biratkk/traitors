@@ -24,12 +24,18 @@
 }
 .tv-audio-test {
   padding: 0 12px;
+  background: var(--pastel-blue);
+  color: var(--ink-dark);
+  font-weight: 700;
 }
 .tv-audio-mute {
   width: 44px;
   padding: 0;
 }
-.tv-audio-test:hover:not(:disabled),
+.tv-audio-test:hover:not(:disabled) {
+  background: var(--pastel-blue);
+  color: var(--ink-dark);
+}
 .tv-audio-mute:hover:not(:disabled) {
   background: var(--ink-800);
   color: var(--text-on-dark);

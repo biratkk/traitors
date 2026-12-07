@@ -13,8 +13,8 @@ export default defineConfig({
         name: 'The Traitors Dashboard',
         short_name: 'Traitors',
         description: 'A shared TV and phone game for a Traitors-style party.',
-        theme_color: '#14110e',
-        background_color: '#14110e',
+        theme_color: '#151820',
+        background_color: '#151820',
         display: 'standalone',
         icons: [
           {

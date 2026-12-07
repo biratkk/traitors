@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
+import { createPortal } from 'react-dom'
 import {
   Eye,
   EyeOff,
@@ -160,7 +161,9 @@ function PlayerToken({ id, name, className = '' }: PlayerTokenProps) {
 
 function PlayerList({ players }: { players: Player[] }) {
   return (
-    <div className="status-list">
+    <div
+      className={`status-list${players.length > 8 ? ' is-crowded' : ''}`}
+    >
       {players.map((player) => (
         <div
           className={`status-card ${player.status === 'alive' ? 'status-alive-card' : 'status-out-card'}`}
@@ -203,33 +206,60 @@ function GameAlert({ error, retry }: GameAlertProps) {
 }
 
 function MissionSupplies() {
+  const dialogRef = useRef<HTMLDialogElement>(null)
+
   return (
-    <details className="tv-supplies">
-      <summary>Mission supplies</summary>
-      <div className="tv-supplies-list">
-        {MISSION_CYCLE.map((mission) => (
-          <section key={mission.id}>
-            <h3>{mission.title}</h3>
-            <ul>
-              {mission.materials.map((item) => (
-                <li key={item}>{item}</li>
-              ))}
-            </ul>
-          </section>
-        ))}
-        <section>
-          <h3>The House Ledger key</h3>
-          <p>Write one letter on each numbered card before play.</p>
-          <ul className="tv-ledger-key">
-            {Object.entries(LEDGER_LETTERS).map(([number, letter]) => (
-              <li key={number}>
-                <strong>{number}</strong> {letter}
-              </li>
+    <>
+      <button
+        className="tv-supplies-open"
+        type="button"
+        onClick={() => dialogRef.current?.showModal()}
+      >
+        Mission supplies
+      </button>
+      {createPortal(
+        <dialog
+          ref={dialogRef}
+          className="tv-supplies"
+          aria-labelledby="tv-supplies-title"
+        >
+          <div className="tv-supplies-head">
+            <h2 id="tv-supplies-title">Mission supplies</h2>
+            <button
+              className="tv-supplies-close"
+              type="button"
+              onClick={() => dialogRef.current?.close()}
+            >
+              Close
+            </button>
+          </div>
+          <div className="tv-supplies-list">
+            {MISSION_CYCLE.map((mission) => (
+              <section key={mission.id}>
+                <h3>{mission.title}</h3>
+                <ul>
+                  {mission.materials.map((item) => (
+                    <li key={item}>{item}</li>
+                  ))}
+                </ul>
+              </section>
             ))}
-          </ul>
-        </section>
-      </div>
-    </details>
+            <section>
+              <h3>The House Ledger key</h3>
+              <p>Write one letter on each numbered card before play.</p>
+              <ul className="tv-ledger-key">
+                {Object.entries(LEDGER_LETTERS).map(([number, letter]) => (
+                  <li key={number}>
+                    <strong>{number}</strong> {letter}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          </div>
+        </dialog>,
+        document.body,
+      )}
+    </>
   )
 }
 
@@ -474,6 +504,9 @@ export function TVView({
 
 type PlayerAction = (value?: string) => Promise<unknown> | void
 
+// Long ballots get a small explicit page so every target stays on screen.
+const TARGET_PAGE_SIZE = 8
+
 interface PlayerViewProps {
   game: GameState
   connection: Connection
@@ -504,8 +537,15 @@ export function PlayerView({
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [revealedPhase, setRevealedPhase] = useState<string | null>(null)
+  const [targetPage, setTargetPage] = useState(0)
+  const [pagePhase, setPagePhase] = useState(game.phase)
   const phaseKey = `${game.phase}:${game.version ?? ''}`
   const roleVisible = revealedPhase === phaseKey
+  // Reset the ballot page during render whenever the phase changes.
+  if (pagePhase !== game.phase) {
+    setPagePhase(game.phase)
+    setTargetPage(0)
+  }
   useEffect(() => {
     function hideRole() {
       if (document.hidden) setRevealedPhase(null)
@@ -535,6 +575,16 @@ export function PlayerView({
       (game.phase !== 'revote' || candidates.has(player.id)) &&
       (!isTraitorNight || !game.fellowTraitors.includes(player.name)),
   )
+  const shouldPageTargets = targets.length > TARGET_PAGE_SIZE
+  const targetPageCount = Math.max(
+    1,
+    Math.ceil(targets.length / TARGET_PAGE_SIZE),
+  )
+  const currentTargetPage = Math.min(targetPage, targetPageCount - 1)
+  const firstTargetIndex = currentTargetPage * TARGET_PAGE_SIZE
+  const visibleTargets = shouldPageTargets
+    ? targets.slice(firstTargetIndex, firstTargetIndex + TARGET_PAGE_SIZE)
+    : targets
   const choices = game.nightChoices || []
   const ownChoice = choices.find((choice) => choice.name === self.name)
   const anyLocked = choices.some((choice) => choice.locked)
@@ -715,7 +765,7 @@ export function PlayerView({
           aria-label={isTraitorNight ? 'Choose a victim' : 'Cast your vote'}
         >
           <div className="pv-targets">
-            {targets.map((player) => (
+            {visibleTargets.map((player) => (
               <button
                 key={player.id}
                 className="pv-target"
@@ -746,6 +796,38 @@ export function PlayerView({
               </button>
             ))}
           </div>
+          {shouldPageTargets && (
+            <div className="pv-targets-pager">
+              <button
+                className="pv-page"
+                type="button"
+                aria-disabled={currentTargetPage === 0}
+                onClick={() => {
+                  if (currentTargetPage > 0)
+                    setTargetPage(currentTargetPage - 1)
+                }}
+              >
+                Previous
+              </button>
+              <span className="pv-page-range" aria-live="polite">
+                {`${firstTargetIndex + 1}-${Math.min(
+                  firstTargetIndex + TARGET_PAGE_SIZE,
+                  targets.length,
+                )} of ${targets.length}`}
+              </span>
+              <button
+                className="pv-page"
+                type="button"
+                aria-disabled={currentTargetPage >= targetPageCount - 1}
+                onClick={() => {
+                  if (currentTargetPage < targetPageCount - 1)
+                    setTargetPage(currentTargetPage + 1)
+                }}
+              >
+                Next
+              </button>
+            </div>
+          )}
         </section>
       )}
       {(timer || canSkipTimer) && (

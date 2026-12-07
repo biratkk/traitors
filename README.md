@@ -36,8 +36,8 @@ GitHub Actions runs typecheck, lint, the database SQL tests, and the browser tes
 1. On the TV, choose TV. Create a game or rejoin an existing game with its room code. The TV displays the room code and stays the control screen. The TV does not show unrevealed roles.
 2. Players choose Player and join with the room code and their names.
 3. Open **Mission supplies** on the TV to prepare before play. Set the number of traitors and start the first mission. At least three players must join, and the traitor count must leave the faithful in the majority. Players can show or hide their assigned role on their phones.
-4. Use the arrows next to the sound control to move through Setup, How to play, Scoring, Timing, and Challenge. The room timer keeps running as you change pages. Living players can skip it from their phones. When the mission ends, the TV gives the group 30 seconds to check its work before the round table begins. The group keeps score by hand.
-5. At the round table, players discuss and then vote on their phones. The vote waits for every living player. If the vote ties, the tied players get defense turns before a revote. Further ties repeat the process. An alive player can skip the discussion timer from their phone.
+4. Use the arrows next to the sound control to move through Setup, How to play, Scoring, Timing, and Challenge. The room timer keeps running as you change pages. Living players can skip it from their phones. When the mission ends, the TV gives the group 30 seconds to check its work before the round table begins. The group keeps score by hand. Mission supplies opens in its own dialog so the lobby does not scroll.
+5. At the round table, players discuss and then vote on their phones. The vote waits for every living player. If the vote ties, the tied players get defense turns before a revote. Further ties repeat the process. An alive player can skip the discussion timer from their phone. When many players are still alive, the phone ballot shows eight targets at a time with Previous and Next.
 6. The banished player stands and reads a private prompt on their phone. The TV shows their role when it is revealed.
 7. During the night, everyone puts on a blindfold. Traitors choose the same victim on their phones and lock in. The night waits for every living traitor to agree and lock in. The TV plays cues and announces the morning result.
 8. The next mission follows. Mission numbers increase, and the four briefings repeat in order.
@@ -90,6 +90,8 @@ Leave is available in every view. It returns you to the landing screen. It does 
 A room expires 24 hours after it was created. Activity does not extend the expiry. The server rejects an expired room code on every read and action. Physical cleanup is not guaranteed, so expired rooms may remain in the database.
 
 The app polls Supabase every two seconds. A timed phase advances after its deadline when a device requests state; it does not advance while every device is closed. The TV can use manual controls to override a wait.
+
+The shared views are sized to fit one screen at 1920×1080, 1366×768, 1024×600, 844×390, 390×844, 360×740 and 320×568. Very short, very narrow or unusual viewport shapes are not guaranteed.
 
 Votes wait for every living player. Nights wait for every living traitor to agree and lock in. Neither has a timeout.
 

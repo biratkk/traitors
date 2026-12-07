@@ -1,14 +1,14 @@
-// Muted identity colours from the manor palette. The same id always gets the
-// same token on the TV and the player phone.
+// Pastel identity colours. The same id always gets the same token on the TV
+// and the player phone. Dark ink keeps the initial readable on each swatch.
 const PLAYER_COLORS = [
-  '#8f403a',
-  '#7d5d28',
-  '#52694a',
-  '#4f6b82',
-  '#7a5570',
-  '#8a5a3b',
-  '#3f7470',
-  '#6b5a86',
+  '#c3a0fa',
+  '#79bdf5',
+  '#8fd4a2',
+  '#ffc85a',
+  '#ff8a80',
+  '#f7a6c8',
+  '#9fe3d5',
+  '#f5c99b',
 ]
 
 export function playerColor(id: string): string {

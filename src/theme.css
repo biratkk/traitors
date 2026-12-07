@@ -1,42 +1,51 @@
 :root {
   --font-ui: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  --font-display: 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia,
-    serif;
+  --font-display: var(--font-ui);
 
-  --ink-950: #14110e;
-  --ink-900: #1b1712;
-  --ink-850: #221d17;
-  --ink-800: #2a241d;
-  --ink-700: #3a3228;
+  /* Dark surfaces restored from the pre-redesign dashboard. */
+  --ink-950: #151820;
+  --ink-900: #1a1f2a;
+  --ink-850: #252e3d;
+  --ink-800: #2f394a;
+  --ink-700: #3b4657;
 
+  /* Pastel controls. Dark ink keeps text readable on every swatch. */
+  --pastel-blue: #79bdf5;
+  --pastel-green: #8fd4a2;
+  --pastel-gold: #ffc85a;
+  --pastel-salmon: #ff8a80;
+  --pastel-lavender: #c3a0fa;
+  --ink-dark: #151820;
+
+  --text-on-dark: #ffffff;
+  --text-muted-dark: #c7cbd1;
+  --text-on-light: #151820;
+  --text-muted-light: #3b4657;
+
+  --brass: #ffc85a;
+  --brass-strong: #ffd47e;
+  --brass-ink: #151820;
+
+  /* Phone cards keep the paper colours from the previous player view. */
   --parchment: #f2e7d5;
   --parchment-soft: #e8dac3;
   --parchment-edge: #cdbb9e;
-
-  --text-on-dark: #f4ece0;
-  --text-muted-dark: #b8aa97;
-  --text-on-light: #2b2119;
-  --text-muted-light: #6f5f4d;
-
-  --brass: #c8a05a;
-  --brass-strong: #d8b26b;
-  --brass-ink: #1b1712;
-
   --oxblood: #8f403a;
   --sage: #5d7554;
   --sage-text-on-dark: #9ab98f;
   --sage-text-on-light: #3f5c38;
-  --danger: #8f403a;
-  --danger-bg: #3a2421;
-  --danger-text: #ffe3d8;
 
-  --hairline: rgba(244, 236, 224, 0.12);
-  --hairline-strong: rgba(244, 236, 224, 0.22);
-  --hairline-dark: rgba(43, 33, 25, 0.18);
+  --danger: #b5454c;
+  --danger-bg: #673a40;
+  --danger-text: #ffd0cc;
 
-  --radius-control: 10px;
-  --radius-card: 16px;
-  --radius-panel: 20px;
+  --hairline: rgba(255, 255, 255, 0.14);
+  --hairline-strong: rgba(255, 255, 255, 0.24);
+  --hairline-dark: rgba(21, 24, 32, 0.18);
+
+  --radius-control: 8px;
+  --radius-card: 10px;
+  --radius-panel: 12px;
 
   --ease: cubic-bezier(0.2, 0, 0, 1);
   --duration-fast: 120ms;
