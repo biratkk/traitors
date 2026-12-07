@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import {
   LEDGER_LETTERS,
@@ -11,15 +12,74 @@ import {
 } from './missions.js'
 import { playTvMissionCue } from './tvMissionAudioEngine.js'
 import './tv-missions.css'
+import type { GamePhase } from '../gameTypes.ts'
 
-function formatClock(totalSeconds) {
+interface ActivityStep {
+  kind: string
+  label: string
+  seconds: number
+}
+
+interface Mission {
+  id: string
+  number: number
+  title: string
+  setup: string[]
+  roomTimer: string
+  activity: ActivityStep[]
+  materials: string[]
+  play: string[]
+  scoring: string
+}
+
+interface PatternMaterialData {
+  kind: 'pattern'
+  squares: number[]
+}
+
+interface SlotsMaterialData {
+  kind: 'slots'
+  numbers: number[]
+}
+
+interface LettersMaterialData {
+  kind: 'letters'
+  letters: string[]
+}
+
+interface OrderMaterialData {
+  kind: 'order'
+  numbers: number[]
+}
+
+type MissionMaterialData =
+  | PatternMaterialData
+  | SlotsMaterialData
+  | LettersMaterialData
+  | OrderMaterialData
+
+interface MissionPageInfo {
+  id: string
+  title: string
+}
+
+interface ActivityClockState {
+  activity: ActivityStep[]
+  status: 'idle' | 'running' | 'done'
+  step: ActivityStep | null
+  secondsLeft: number
+  start: () => void
+  reset: () => void
+}
+
+function formatClock(totalSeconds: number): string {
   const safe = Math.max(0, Math.ceil(totalSeconds))
   const minutes = String(Math.floor(safe / 60)).padStart(2, '0')
   const seconds = String(safe % 60).padStart(2, '0')
   return `${minutes}:${seconds}`
 }
 
-function describePattern(squares) {
+function describePattern(squares: number[]): string {
   return [0, 1, 2, 3]
     .map((row) => {
       const colors = squares
@@ -31,7 +91,7 @@ function describePattern(squares) {
     .join(' ')
 }
 
-function PatternBoard({ squares }) {
+function PatternBoard({ squares }: { squares: number[] }) {
   return (
     <div
       className="tv-pattern-board"
@@ -49,13 +109,13 @@ function PatternBoard({ squares }) {
   )
 }
 
-function useActivityClock(activity) {
+function useActivityClock(activity: ActivityStep[]): ActivityClockState {
   const first = activity[0] ?? null
-  const [status, setStatus] = useState('idle')
+  const [status, setStatus] = useState<'idle' | 'running' | 'done'>('idle')
   const [stepIndex, setStepIndex] = useState(0)
   const [secondsLeft, setSecondsLeft] = useState(first?.seconds ?? 0)
-  const [deadline, setDeadline] = useState(null)
-  const warnedStep = useRef(null)
+  const [deadline, setDeadline] = useState<number | null>(null)
+  const warnedStep = useRef<number | null>(null)
 
   useEffect(() => {
     if (status !== 'running' || deadline === null) return undefined
@@ -113,7 +173,7 @@ function useActivityClock(activity) {
   }
 }
 
-function ActivityClock({ clock }) {
+function ActivityClock({ clock }: { clock: ActivityClockState }) {
   if (clock.activity.length === 0) return null
   const idle = clock.status === 'idle'
   const first = clock.activity[0]
@@ -157,7 +217,15 @@ function ActivityClock({ clock }) {
   )
 }
 
-function PatternMaterial({ squares, complete, clock }) {
+function PatternMaterial({
+  squares,
+  complete,
+  clock,
+}: {
+  squares: number[]
+  complete: boolean
+  clock: ActivityClockState
+}) {
   if (complete) {
     return (
       <div className="tv-material-stack">
@@ -212,7 +280,14 @@ function PatternMaterial({ squares, complete, clock }) {
   )
 }
 
-function LedgerMaterial({ numbers, complete }) {
+function LedgerMaterial({
+  numbers,
+  complete,
+}: {
+  numbers: number[]
+  complete: boolean
+}) {
+  const ledgerLetters = LEDGER_LETTERS as Record<number, string>
   return (
     <div className="tv-material-stack">
       <div className="tv-ledger-grid">
@@ -223,10 +298,12 @@ function LedgerMaterial({ numbers, complete }) {
             <span
               className={`tv-ledger-letter${complete ? '' : ' is-hidden'}`}
               aria-label={
-                complete ? `Letter ${LEDGER_LETTERS[number]}` : 'Letter hidden'
+                complete
+                  ? `Letter ${ledgerLetters[number]}`
+                  : 'Letter hidden'
               }
             >
-              {complete ? LEDGER_LETTERS[number] : '?'}
+              {complete ? ledgerLetters[number] : '?'}
             </span>
           </div>
         ))}
@@ -240,7 +317,15 @@ function LedgerMaterial({ numbers, complete }) {
   )
 }
 
-function WordMaterial({ letters, complete, clock }) {
+function WordMaterial({
+  letters,
+  complete,
+  clock,
+}: {
+  letters: string[]
+  complete: boolean
+  clock: ActivityClockState
+}) {
   return (
     <div className="tv-material-stack">
       <div className="tv-word-grid">
@@ -259,7 +344,7 @@ function WordMaterial({ letters, complete, clock }) {
   )
 }
 
-function TossMaterial({ numbers }) {
+function TossMaterial({ numbers }: { numbers: number[] }) {
   return (
     <div className="tv-material-stack">
       <ol
@@ -281,7 +366,15 @@ function TossMaterial({ numbers }) {
   )
 }
 
-function MissionMaterial({ material, complete, clock }) {
+function MissionMaterial({
+  material,
+  complete,
+  clock,
+}: {
+  material: MissionMaterialData
+  complete: boolean
+  clock: ActivityClockState
+}) {
   if (material.kind === 'pattern') {
     return (
       <PatternMaterial
@@ -306,7 +399,15 @@ function MissionMaterial({ material, complete, clock }) {
   return <TossMaterial numbers={material.numbers} />
 }
 
-function MissionPage({ page, className = '', children }) {
+function MissionPage({
+  page,
+  className = '',
+  children,
+}: {
+  page: MissionPageInfo
+  className?: string
+  children: ReactNode
+}) {
   return (
     <section
       className={`tv-mission-page${className ? ` ${className}` : ''}`}
@@ -320,7 +421,7 @@ function MissionPage({ page, className = '', children }) {
   )
 }
 
-function SetupPage({ mission }) {
+function SetupPage({ mission }: { mission: Mission }) {
   return (
     <MissionPage page={MISSION_PAGES[0]} className="tv-mission-setup">
       <ol className="tv-mission-steps">
@@ -332,7 +433,7 @@ function SetupPage({ mission }) {
   )
 }
 
-function PlayPage({ mission }) {
+function PlayPage({ mission }: { mission: Mission }) {
   return (
     <MissionPage page={MISSION_PAGES[1]} className="tv-mission-play">
       <ol className="tv-mission-steps">
@@ -344,7 +445,7 @@ function PlayPage({ mission }) {
   )
 }
 
-function ScoringPage({ mission }) {
+function ScoringPage({ mission }: { mission: Mission }) {
   return (
     <MissionPage page={MISSION_PAGES[2]} className="tv-mission-scoring">
       <p>{mission.scoring}</p>
@@ -352,7 +453,7 @@ function ScoringPage({ mission }) {
   )
 }
 
-function TimingPage({ mission }) {
+function TimingPage({ mission }: { mission: Mission }) {
   const activity = mission.activity
     .map((step) => `${step.label} ${formatClock(step.seconds)}`)
     .join(', then ')
@@ -366,7 +467,17 @@ function TimingPage({ mission }) {
   )
 }
 
-function ChallengePage({ mission, material, complete, clock }) {
+function ChallengePage({
+  mission,
+  material,
+  complete,
+  clock,
+}: {
+  mission: Mission
+  material: MissionMaterialData
+  complete: boolean
+  clock: ActivityClockState
+}) {
   return (
     <MissionPage page={MISSION_PAGES[4]} className="tv-mission-challenge">
       <MissionMaterial
@@ -381,10 +492,20 @@ function ChallengePage({ mission, material, complete, clock }) {
   )
 }
 
-function MissionExperience({ phase, number, seed, pageIndex }) {
-  const mission = missionForNumber(number)
+function MissionExperience({
+  phase,
+  number,
+  seed,
+  pageIndex,
+}: {
+  phase: 'mission' | 'mission_complete'
+  number: number
+  seed: string
+  pageIndex: number
+}) {
+  const mission = missionForNumber(number) as Mission
   const complete = phase === 'mission_complete'
-  const material = missionMaterial(mission, number, seed)
+  const material = missionMaterial(mission, number, seed) as MissionMaterialData
   const clock = useActivityClock(mission.activity)
   const safePage = Math.min(
     Math.max(0, Number.isInteger(pageIndex) ? pageIndex : 0),
@@ -392,8 +513,9 @@ function MissionExperience({ phase, number, seed, pageIndex }) {
   )
   const page = MISSION_PAGES[safePage]
 
-  let content = null
-  if (page.id === 'setup') content = <SetupPage mission={mission} />
+  let content: ReactNode = null
+  if (page.id === 'setup')
+    content = <SetupPage mission={mission} />
   if (page.id === 'play') content = <PlayPage mission={mission} />
   if (page.id === 'scoring') content = <ScoringPage mission={mission} />
   if (page.id === 'timing') content = <TimingPage mission={mission} />
@@ -416,6 +538,9 @@ function MissionExperience({ phase, number, seed, pageIndex }) {
         <h1 id="tv-mission-title">
           Mission {number} · {mission.title}
         </h1>
+        <p className="tv-mission-count">
+          {page.title} · {safePage + 1} of {MISSION_PAGE_COUNT}
+        </p>
         <p className="tv-visually-hidden" role="status">
           Page {safePage + 1} of {MISSION_PAGE_COUNT}: {page.title}
         </p>
@@ -425,13 +550,19 @@ function MissionExperience({ phase, number, seed, pageIndex }) {
   )
 }
 
-export function TVMissionPageNav({ pageIndex, onChange }) {
+export function TVMissionPageNav({
+  pageIndex,
+  onChange,
+}: {
+  pageIndex: number
+  onChange: (index: number) => void
+}) {
   const safePage = Math.min(
     Math.max(0, Number.isInteger(pageIndex) ? pageIndex : 0),
     MISSION_PAGE_COUNT - 1,
   )
 
-  function changePage(index) {
+  function changePage(index: number) {
     if (index === safePage) return
     onChange(index)
     playTvMissionCue('page')
@@ -466,6 +597,11 @@ export function TVMissionStage({
   missionNumber,
   seed = '',
   pageIndex = 0,
+}: {
+  phase: GamePhase
+  missionNumber?: number
+  seed?: string
+  pageIndex?: number
 }) {
   if (phase !== 'mission' && phase !== 'mission_complete') return null
   const number = normalizeMissionNumber(missionNumber)

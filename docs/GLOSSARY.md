@@ -9,7 +9,8 @@ This glossary defines terms used in the shared TV and player game, the legacy da
 | Host | The person who runs the game. In the shared game, the TV performs this role. The host does not play. The legacy test dashboard is a host screen. |
 | TV | The shared screen and the game control screen. It creates or joins a room, sets the number of traitors, starts the game, shows briefings and timers, and plays local cues. The TV does not show unrevealed roles. |
 | TV session | The control identity created when a device creates a room or rejoins as the TV. It can send game commands. Anyone who knows the room code can join as the TV. |
-| Player | A person taking part in the game. Players join with the room code and their names. |
+| Player | A person taking part in the game. Players join with the room code and their names. Each player gets a stable player token colour. |
+| Player token | The small initial badge that identifies a player. The same muted colour follows the player across the TV player list and phone ballot. |
 | Faithful | A player whose goal is to remove the traitors. Roles are assigned when the TV starts the game. |
 | Traitor | A player who secretly works against the faithfuls. Roles are assigned when the TV starts the game. |
 
@@ -63,7 +64,7 @@ This glossary defines terms used in the shared TV and player game, the legacy da
 | Realtime sync | The service that shares game state across devices. The app checks Supabase for updates every two seconds. |
 | Offline use | The app has no offline guarantee. A shared game needs a network connection. The TV cues are local, but they do not make the game playable offline. |
 | Supabase migration | A SQL file in `supabase/migrations/` that an operator applies in filename order. The app does not apply migrations at runtime. Existing installs must apply `20261206020000_tv_controlled_flow.sql` before deploying. |
-| Legacy dashboard | The v1 host dashboard in `src/App.jsx`. It is available only in the isolated test build and is not part of the shared TV and player game. |
+| Legacy dashboard | The v1 host dashboard in `src/App.tsx`. It is available only in the isolated test build and is not part of the shared TV and player game. |
 | Web app | The site installed on a device's home screen. |
 | Database test | A SQL file in `supabase/tests/` run by CI inside a transaction that is rolled back. |
 | End-to-end test | A test that uses a browser to exercise the app. |

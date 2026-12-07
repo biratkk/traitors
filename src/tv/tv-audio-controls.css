@@ -6,30 +6,43 @@
 }
 .tv-audio-test,
 .tv-audio-mute {
-  border: 0;
-  border-radius: 8px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-control);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
   min-height: 44px;
-  font-size: 15px;
-  font-weight: 700;
+  background: var(--ink-850);
+  color: var(--text-muted-dark);
+  font-size: 14px;
+  font-weight: 600;
   cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease),
+    color var(--duration-fast) var(--ease);
 }
 .tv-audio-test {
   padding: 0 12px;
-  background: #79bdf5;
-  color: #151820;
+  background: var(--pastel-blue);
+  color: var(--ink-dark);
+  font-weight: 700;
 }
 .tv-audio-mute {
   width: 44px;
   padding: 0;
-  background: #252e3d;
-  color: #fff;
+}
+.tv-audio-test:hover:not(:disabled) {
+  background: var(--pastel-blue);
+  color: var(--ink-dark);
+}
+.tv-audio-mute:hover:not(:disabled) {
+  background: var(--ink-800);
+  color: var(--text-on-dark);
 }
 .tv-audio-mute[aria-pressed='true'] {
-  background: #58667c;
+  background: var(--ink-700);
+  color: var(--text-on-dark);
 }
 .tv-audio-test svg,
 .tv-audio-mute svg {
@@ -44,8 +57,13 @@
 .tv-audio-error-inline {
   flex-basis: 100%;
   margin: 0;
-  color: #ffd0cc;
+  color: var(--danger-text);
   font-size: 14px;
+}
+.tv-audio-test:focus-visible,
+.tv-audio-mute:focus-visible {
+  outline: 2px solid var(--brass);
+  outline-offset: 2px;
 }
 @media (max-width: 900px) {
   .tv-audio-test {

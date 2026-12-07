@@ -1,13 +1,14 @@
 import { useState } from 'react'
 import { Play, Volume2, VolumeX } from 'lucide-react'
+import type { TvAudio } from '../gameTypes.ts'
 import './tv-audio-controls.css'
 
 // Visible TV sound controls. The Test sound button is also the gesture that
 // unlocks audio on browsers that block sound until a user action.
-export function TVAudioControls({ audio }) {
+export function TVAudioControls({ audio }: { audio: TvAudio }) {
   const [busy, setBusy] = useState(false)
 
-  if (!audio?.supported) {
+  if (!audio.supported) {
     return (
       <div className="tv-audio-controls" role="group" aria-label="TV sound">
         <p className="tv-audio-error-inline" role="alert">
@@ -20,7 +21,7 @@ export function TVAudioControls({ audio }) {
   const needsEnable = !audio.ready
   const muted = !needsEnable && audio.muted
 
-  async function withBusy(action) {
+  async function withBusy(action: () => Promise<void>) {
     setBusy(true)
     try {
       await action()
