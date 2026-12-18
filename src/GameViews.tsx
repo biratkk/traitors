@@ -1,4 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import type { CSSProperties } from 'react'
+import { createPortal } from 'react-dom'
 import {
   Eye,
   EyeOff,
@@ -7,16 +9,31 @@ import {
   SkipForward,
 } from 'lucide-react'
 import './player-view.css'
-import { TVAudioControls } from './tv/TVAudioControls.jsx'
+import { TVAudioControls } from './tv/TVAudioControls.tsx'
 import {
   LEDGER_LETTERS,
   MISSION_CYCLE,
   MISSION_PAGE_COUNT,
 } from './tv/missions.js'
-import { TVMissionPageNav, TVMissionStage } from './tv/TVMissionStage.jsx'
+import { TVMissionPageNav, TVMissionStage } from './tv/TVMissionStage.tsx'
+import { playerColor } from './playerColors.ts'
+import type {
+  Connection,
+  GamePhase,
+  GameState,
+  Player,
+  Session,
+  TvAudio,
+  TvCommand,
+} from './gameTypes.ts'
 
-function useCountdown(game) {
-  const [now, setNow] = useState(null)
+interface PhaseMessage {
+  title: string
+  detail: string
+}
+
+function useCountdown(game: GameState): string | null {
+  const [now, setNow] = useState<number | null>(null)
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 250)
     return () => clearInterval(timer)
@@ -32,7 +49,7 @@ function useCountdown(game) {
   return `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`
 }
 
-function phaseMessage(game) {
+function phaseMessage(game: GameState): PhaseMessage {
   switch (game.phase) {
     case 'lobby':
       return {
@@ -123,14 +140,36 @@ function phaseMessage(game) {
   }
 }
 
-function PlayerList({ players }) {
+interface PlayerTokenProps {
+  id: string
+  name: string
+  className?: string
+}
+
+function PlayerToken({ id, name, className = '' }: PlayerTokenProps) {
   return (
-    <div className="status-list">
+    <span
+      className={`player-token${className ? ` ${className}` : ''}`}
+      style={{ '--player-color': playerColor(id) } as CSSProperties}
+      data-player-id={id}
+      aria-hidden="true"
+    >
+      {name.slice(0, 1).toUpperCase()}
+    </span>
+  )
+}
+
+function PlayerList({ players }: { players: Player[] }) {
+  return (
+    <div
+      className={`status-list${players.length > 8 ? ' is-crowded' : ''}`}
+    >
       {players.map((player) => (
         <div
-          className={`status-card ${player.status === 'alive' ? 'status-alive-card' : 'status-out-card'}`}
+          className={`status-card ${player.status === 'alive' ? 'status-alive-card' : 'status-out-card'} ${player.connected ? 'is-connected' : 'is-offline'}`}
           key={player.id}
         >
+          <PlayerToken id={player.id} name={player.name} />
           <strong>{player.name}</strong>
           <span>
             {player.status === 'alive'
@@ -146,7 +185,12 @@ function PlayerList({ players }) {
   )
 }
 
-function GameAlert({ error, retry }) {
+interface GameAlertProps {
+  error: string
+  retry: () => Promise<unknown> | void
+}
+
+function GameAlert({ error, retry }: GameAlertProps) {
   if (!error) return null
   const expired = /expired/i.test(error)
   return (
@@ -162,34 +206,73 @@ function GameAlert({ error, retry }) {
 }
 
 function MissionSupplies() {
+  const dialogRef = useRef<HTMLDialogElement>(null)
+
   return (
-    <details className="tv-supplies">
-      <summary>Mission supplies</summary>
-      <div className="tv-supplies-list">
-        {MISSION_CYCLE.map((mission) => (
-          <section key={mission.id}>
-            <h3>{mission.title}</h3>
-            <ul>
-              {mission.materials.map((item) => (
-                <li key={item}>{item}</li>
-              ))}
-            </ul>
-          </section>
-        ))}
-        <section>
-          <h3>The House Ledger key</h3>
-          <p>Write one letter on each numbered card before play.</p>
-          <ul className="tv-ledger-key">
-            {Object.entries(LEDGER_LETTERS).map(([number, letter]) => (
-              <li key={number}>
-                <strong>{number}</strong> {letter}
-              </li>
+    <>
+      <button
+        className="tv-supplies-open"
+        type="button"
+        onClick={() => dialogRef.current?.showModal()}
+      >
+        Mission supplies
+      </button>
+      {createPortal(
+        <dialog
+          ref={dialogRef}
+          className="tv-supplies"
+          aria-labelledby="tv-supplies-title"
+        >
+          <div className="tv-supplies-head">
+            <h2 id="tv-supplies-title">Mission supplies</h2>
+            <button
+              className="tv-supplies-close"
+              type="button"
+              onClick={() => dialogRef.current?.close()}
+            >
+              Close
+            </button>
+          </div>
+          <div className="tv-supplies-list">
+            {MISSION_CYCLE.map((mission) => (
+              <section key={mission.id}>
+                <h3>{mission.title}</h3>
+                <ul>
+                  {mission.materials.map((item) => (
+                    <li key={item}>{item}</li>
+                  ))}
+                </ul>
+              </section>
             ))}
-          </ul>
-        </section>
-      </div>
-    </details>
+            <section>
+              <h3>The House Ledger key</h3>
+              <p>Write one letter on each numbered card before play.</p>
+              <ul className="tv-ledger-key">
+                {Object.entries(LEDGER_LETTERS).map(([number, letter]) => (
+                  <li key={number}>
+                    <strong>{number}</strong> {letter}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          </div>
+        </dialog>,
+        document.body,
+      )}
+    </>
   )
+}
+
+interface TVViewProps {
+  game: GameState
+  session: Session
+  connection: Connection
+  connectionError: string
+  retry: () => Promise<unknown> | void
+  command: TvCommand
+  startGame: (count: number) => Promise<unknown> | void
+  audio: TvAudio
+  leave: () => void
 }
 
 export function TVView({
@@ -202,7 +285,7 @@ export function TVView({
   startGame,
   audio,
   leave,
-}) {
+}: TVViewProps) {
   const timer = useCountdown(game)
   const message = phaseMessage(game)
   const maxTraitors = Math.max(1, Math.floor((game.players.length - 1) / 2))
@@ -216,7 +299,10 @@ export function TVView({
   const canControl = connection === 'connected' && !busy
   const showMission = ['mission', 'mission_complete'].includes(game.phase)
   const missionPageKey = `${session.code}:${game.missionNumber ?? ''}:${game.phase}`
-  const [missionPageState, setMissionPageState] = useState({
+  const [missionPageState, setMissionPageState] = useState<{
+    key: string
+    index: number
+  }>({
     key: missionPageKey,
     index: game.phase === 'mission_complete' ? MISSION_PAGE_COUNT - 1 : 0,
   })
@@ -226,12 +312,12 @@ export function TVView({
       game.phase === 'mission_complete' ? MISSION_PAGE_COUNT - 1 : 0
     setMissionPageState({ key: missionPageKey, index: missionPage })
   }
-  function setMissionPage(index) {
+  function setMissionPage(index: number) {
     setMissionPageState({ key: missionPageKey, index })
   }
-  const manualActions = []
+  const manualActions: Array<{ action: string; label: string }> = []
   if (game.autoFlow) {
-    const skipLabels = {
+    const skipLabels: Partial<Record<GamePhase, string>> = {
       mission: 'Skip mission',
       mission_complete: 'Start round table',
       discussion: 'End the round table',
@@ -240,8 +326,8 @@ export function TVView({
       revealed: 'Let the night begin',
       morning: 'Continue',
     }
-    if (skipLabels[game.phase])
-      manualActions.push({ action: 'skip', label: skipLabels[game.phase] })
+    const skipLabel = skipLabels[game.phase]
+    if (skipLabel) manualActions.push({ action: 'skip', label: skipLabel })
     if (game.phase === 'banishment')
       manualActions.push({ action: 'reveal', label: 'Reveal the role now' })
   } else {
@@ -262,13 +348,13 @@ export function TVView({
       manualActions.push({ action: 'reveal', label: 'Reveal the role now' })
   }
 
-  async function run(action) {
+  async function run(action: string) {
     setError('')
     setBusy(true)
     try {
       await command(action)
     } catch (err) {
-      setError(err.message)
+      setError(err instanceof Error ? err.message : String(err))
     } finally {
       setBusy(false)
     }
@@ -291,7 +377,7 @@ export function TVView({
     try {
       await startGame(count)
     } catch (err) {
-      setError(err.message)
+      setError(err instanceof Error ? err.message : String(err))
     } finally {
       setBusy(false)
     }
@@ -416,6 +502,25 @@ export function TVView({
   )
 }
 
+type PlayerAction = (value?: string) => Promise<unknown> | void
+
+// Long ballots get a small explicit page so every target stays on screen.
+const TARGET_PAGE_SIZE = 8
+
+interface PlayerViewProps {
+  game: GameState
+  connection: Connection
+  connectionError: string
+  retry: () => Promise<unknown> | void
+  vote: PlayerAction
+  chooseNight: PlayerAction
+  lockNight: PlayerAction
+  reveal: PlayerAction
+  skipTimer: PlayerAction
+  canSkipTimer: boolean
+  leave: () => void
+}
+
 export function PlayerView({
   game,
   connection,
@@ -428,12 +533,19 @@ export function PlayerView({
   skipTimer,
   canSkipTimer,
   leave,
-}) {
+}: PlayerViewProps) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const [revealedPhase, setRevealedPhase] = useState(null)
-  const phaseKey = `${game.phase}:${game.version ?? game.round ?? ''}`
+  const [revealedPhase, setRevealedPhase] = useState<string | null>(null)
+  const [targetPage, setTargetPage] = useState(0)
+  const [pagePhase, setPagePhase] = useState(game.phase)
+  const phaseKey = `${game.phase}:${game.version ?? ''}`
   const roleVisible = revealedPhase === phaseKey
+  // Reset the ballot page during render whenever the phase changes.
+  if (pagePhase !== game.phase) {
+    setPagePhase(game.phase)
+    setTargetPage(0)
+  }
   useEffect(() => {
     function hideRole() {
       if (document.hidden) setRevealedPhase(null)
@@ -463,6 +575,16 @@ export function PlayerView({
       (game.phase !== 'revote' || candidates.has(player.id)) &&
       (!isTraitorNight || !game.fellowTraitors.includes(player.name)),
   )
+  const shouldPageTargets = targets.length > TARGET_PAGE_SIZE
+  const targetPageCount = Math.max(
+    1,
+    Math.ceil(targets.length / TARGET_PAGE_SIZE),
+  )
+  const currentTargetPage = Math.min(targetPage, targetPageCount - 1)
+  const firstTargetIndex = currentTargetPage * TARGET_PAGE_SIZE
+  const visibleTargets = shouldPageTargets
+    ? targets.slice(firstTargetIndex, firstTargetIndex + TARGET_PAGE_SIZE)
+    : targets
   const choices = game.nightChoices || []
   const ownChoice = choices.find((choice) => choice.name === self.name)
   const anyLocked = choices.some((choice) => choice.locked)
@@ -474,13 +596,13 @@ export function PlayerView({
       (player) => player.name === name && player.status === 'alive',
     ),
   )
-  async function act(action, value) {
+  async function act(action: PlayerAction, value?: string) {
     setError('')
     setBusy(true)
     try {
       await action(value)
     } catch (err) {
-      setError(err.message)
+      setError(err instanceof Error ? err.message : String(err))
     } finally {
       setBusy(false)
     }
@@ -643,11 +765,14 @@ export function PlayerView({
           aria-label={isTraitorNight ? 'Choose a victim' : 'Cast your vote'}
         >
           <div className="pv-targets">
-            {targets.map((player) => (
+            {visibleTargets.map((player) => (
               <button
                 key={player.id}
                 className="pv-target"
                 type="button"
+                style={
+                  { '--player-color': playerColor(player.id) } as CSSProperties
+                }
                 aria-pressed={
                   isTraitorNight
                     ? ownChoice?.targetId === player.id
@@ -662,16 +787,50 @@ export function PlayerView({
                   act(isTraitorNight ? chooseNight : vote, player.id)
                 }
               >
-                <span className="pv-target-initial" aria-hidden="true">
-                  {player.name.slice(0, 1).toUpperCase()}
-                </span>
+                <PlayerToken
+                  id={player.id}
+                  name={player.name}
+                  className="pv-target-initial"
+                />
                 <span className="pv-target-name">{player.name}</span>
               </button>
             ))}
           </div>
+          {shouldPageTargets && (
+            <div className="pv-targets-pager">
+              <button
+                className="pv-page"
+                type="button"
+                aria-disabled={currentTargetPage === 0}
+                onClick={() => {
+                  if (currentTargetPage > 0)
+                    setTargetPage(currentTargetPage - 1)
+                }}
+              >
+                Previous
+              </button>
+              <span className="pv-page-range" aria-live="polite">
+                {`${firstTargetIndex + 1}-${Math.min(
+                  firstTargetIndex + TARGET_PAGE_SIZE,
+                  targets.length,
+                )} of ${targets.length}`}
+              </span>
+              <button
+                className="pv-page"
+                type="button"
+                aria-disabled={currentTargetPage >= targetPageCount - 1}
+                onClick={() => {
+                  if (currentTargetPage < targetPageCount - 1)
+                    setTargetPage(currentTargetPage + 1)
+                }}
+              >
+                Next
+              </button>
+            </div>
+          )}
         </section>
       )}
-      {(timer || (skipTimer && canSkipTimer)) && (
+      {(timer || canSkipTimer) && (
         <footer className="pv-footer">
           <div className="pv-skip-row">
             {timer && (
@@ -683,7 +842,7 @@ export function PlayerView({
                 {timer}
               </span>
             )}
-            {skipTimer && canSkipTimer && (
+            {canSkipTimer && (
               <button
                 className="pv-skip"
                 type="button"
@@ -696,7 +855,7 @@ export function PlayerView({
               </button>
             )}
           </div>
-          {skipTimer && canSkipTimer && (
+          {canSkipTimer && (
             <p id="pv-skip-note" className="pv-skip-note">
               Ends this timer for everyone.
             </p>

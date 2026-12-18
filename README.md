@@ -14,9 +14,10 @@ npm run dev
 Open the URL that Vite prints. Add Supabase configuration before starting a shared game. New games start with no players.
 
 ```bash
-npm run build    # Build the app into dist/
-npm run preview  # Serve the production build locally
-npm run lint     # Run Oxlint
+npm run build      # Build the app into dist/
+npm run preview    # Serve the production build locally
+npm run lint       # Run Oxlint
+npm run typecheck  # Check TypeScript types
 ```
 
 ## Run the tests
@@ -28,15 +29,15 @@ npx playwright install chromium firefox
 npm test
 ```
 
-GitHub Actions runs lint, the database SQL tests, and the browser tests on pushes and pull requests. The database job applies all migrations to a local PostgreSQL service, then runs each file in `supabase/tests/` inside its own transaction and rolls it back. The Vercel deployment is separate from the GitHub Actions workflow.
+GitHub Actions runs typecheck, lint, the database SQL tests, and the browser tests on pushes and pull requests. The database job applies all migrations to a local PostgreSQL service, then runs each file in `supabase/tests/` inside its own transaction and rolls it back. The Vercel deployment is separate from the GitHub Actions workflow.
 
 ## Run a game
 
 1. On the TV, choose TV. Create a game or rejoin an existing game with its room code. The TV displays the room code and stays the control screen. The TV does not show unrevealed roles.
 2. Players choose Player and join with the room code and their names.
 3. Open **Mission supplies** on the TV to prepare before play. Set the number of traitors and start the first mission. At least three players must join, and the traitor count must leave the faithful in the majority. Players can show or hide their assigned role on their phones.
-4. Use the arrows next to the sound control to move through Setup, How to play, Scoring, Timing, and Challenge. The room timer keeps running as you change pages. Living players can skip it from their phones. When the mission ends, the TV gives the group 30 seconds to check its work before the round table begins. The group keeps score by hand.
-5. At the round table, players discuss and then vote on their phones. The vote waits for every living player. If the vote ties, the tied players get defense turns before a revote. Further ties repeat the process. An alive player can skip the discussion timer from their phone.
+4. Use the arrows next to the sound control to move through Setup, How to play, Scoring, Timing, and Challenge. The room timer keeps running as you change pages. Living players can skip it from their phones. When the mission ends, the TV gives the group 30 seconds to check its work before the round table begins. The group keeps score by hand. Mission supplies opens in its own dialog so the lobby does not scroll.
+5. At the round table, players discuss and then vote on their phones. The vote waits for every living player. If the vote ties, the tied players get defense turns before a revote. Further ties repeat the process. An alive player can skip the discussion timer from their phone. When many players are still alive, the phone ballot shows eight targets at a time with Previous and Next.
 6. The banished player stands and reads a private prompt on their phone. The TV shows their role when it is revealed.
 7. During the night, everyone puts on a blindfold. Traitors choose the same victim on their phones and lock in. The night waits for every living traitor to agree and lock in. The TV plays cues and announces the morning result.
 8. The next mission follows. Mission numbers increase, and the four briefings repeat in order.
@@ -63,10 +64,11 @@ Installation adds a home-screen icon. Test the full flow on the target devices b
 
 | Path | Purpose |
 | --- | --- |
-| `src/Multiplayer.jsx` | Landing, TV and player join flow, in-tab participant identity, and server requests |
-| `src/GameViews.jsx` | Shared TV and player screens |
+| `src/Multiplayer.tsx` | Landing, TV and player join flow, in-tab participant identity, and server requests |
+| `src/GameViews.tsx` | Shared TV and player screens |
 | `src/tv/` | TV mission pages, material, local stopwatches, and synthesized sound cues |
-| `src/App.jsx` | Legacy v1 host dashboard, used only by the isolated test build |
+| `src/App.tsx` | Legacy v1 host dashboard, used only by the isolated test build |
+| `src/theme.css`, `src/gameTypes.ts`, and `src/playerColors.ts` | Shared theme tokens, game-state types, and player token colours |
 | `src/App.css` and `src/multiplayer.css` | Layout and styles |
 | `src/sounds.json` | Legacy soundboard labels and file paths |
 | `public/sounds/` | Legacy bundled audio and source credits |
@@ -77,7 +79,7 @@ Installation adds a home-screen icon. Test the full flow on the target devices b
 | `docs/GLOSSARY.md` | Game and application terms |
 | `docs/GOAL.md` | Original game brief and planned flow |
 
-The app uses React, Vite, and Lucide icons. The shared TV cues are synthesized in `src/tv/`. The legacy dashboard uses bundled sound effects from Mixkit; see `public/sounds/CREDITS.md` for the license link and credits.
+The app uses React, Vite, TypeScript, and Lucide icons. The shared TV cues are synthesized in `src/tv/`. The legacy dashboard uses bundled sound effects from Mixkit; see `public/sounds/CREDITS.md` for the license link and credits.
 
 ## Current limits
 
@@ -89,6 +91,8 @@ A room expires 24 hours after it was created. Activity does not extend the expir
 
 The app polls Supabase every two seconds. A timed phase advances after its deadline when a device requests state; it does not advance while every device is closed. The TV can use manual controls to override a wait.
 
+The shared views are sized to fit one screen at 1920×1080, 1366×768, 1024×600, 844×390, 390×844, 360×740 and 320×568. Very short, very narrow or unusual viewport shapes are not guaranteed.
+
 Votes wait for every living player. Nights wait for every living traitor to agree and lock in. Neither has a timeout.
 
 The app does not record mission scores.
@@ -99,7 +103,7 @@ The shared game needs a network connection. There is no offline guarantee.
 
 ## Legacy dashboard
 
-The v1 host dashboard in `src/App.jsx` is kept only for the isolated test build. It has local player controls, a soundboard, and bundled sound effects. `src/main.jsx` loads it only when `VITE_E2E_LEGACY=true` and the URL includes `?local-preview`. It is not part of the shared TV and player game.
+The v1 host dashboard in `src/App.tsx` is kept only for the isolated test build. It has local player controls, a soundboard, and bundled sound effects. `src/main.tsx` loads it only when `VITE_E2E_LEGACY=true` and the URL includes `?local-preview`. It is not part of the shared TV and player game.
 
 ![The legacy host dashboard with game controls and sample players](public/home.png)
 

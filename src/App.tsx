@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import type { FormEvent, ReactNode } from 'react'
 import {
   Sun,
   Moon,
@@ -12,10 +13,47 @@ import {
   ArrowLeft,
   Repeat2,
 } from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
 import soundFiles from './sounds.json'
+import type { Player, PlayerStatus } from './gameTypes.ts'
 import './App.css'
 
-const initialPlayers = import.meta.env.DEV
+interface DashboardPlayer {
+  id?: string
+  name: string
+  status: PlayerStatus
+  connected?: boolean
+}
+
+interface MultiplayerBridge {
+  game: { players: Player[] }
+  command: (action: string, id: string) => Promise<void>
+  controls: ReactNode
+}
+
+interface AppProps {
+  multiplayer?: MultiplayerBridge | null
+}
+
+type DashboardView = 'home' | 'sounds' | 'missions' | 'banish' | 'kill'
+
+interface FadingEffect {
+  element: HTMLAudioElement
+  timer: ReturnType<typeof setTimeout>
+  source?: AudioNode
+}
+
+type NarrationAudio =
+  | { element: HTMLAudioElement }
+  | { ctx: AudioContext; oscillator: OscillatorNode }
+
+interface AudioNodes {
+  context: AudioContext
+  source: MediaElementAudioSourceNode
+  gain: GainNode
+}
+
+const initialPlayers: DashboardPlayer[] = import.meta.env.DEV
   ? [
       'Alex',
       'Charlotte',
@@ -25,39 +63,50 @@ const initialPlayers = import.meta.env.DEV
       'Olivia',
       'Sam',
       'Sophie',
-    ].map((name) => ({ name, status: 'alive' }))
+    ].map((name) => ({ name, status: 'alive' as const }))
   : []
 const sounds = Object.keys(soundFiles)
-const transitionFiles = {
+const transitionFiles: Record<string, string> = {
   'Start of day': '/sounds/2472.wav',
   'Night falls': '/sounds/2482.wav',
 }
 
-function App({ multiplayer = null }) {
-  const [localPlayers, setPlayers] = useState(initialPlayers)
-  const players = multiplayer ? multiplayer.game.players : localPlayers
-  const [modal, setModal] = useState(null)
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+function App({ multiplayer = null }: AppProps) {
+  const [localPlayers, setPlayers] =
+    useState<DashboardPlayer[]>(initialPlayers)
+  const players: DashboardPlayer[] = multiplayer
+    ? multiplayer.game.players
+    : localPlayers
+  const [modal, setModal] = useState<'add' | null>(null)
   const [name, setName] = useState('')
   const [notice, setNotice] = useState('')
-  const [playingEffects, setPlayingEffects] = useState([])
-  const [loopingEffects, setLoopingEffects] = useState([])
-  const [effectProgress, setEffectProgress] = useState({})
-  const [view, setView] = useState('home')
+  const [playingEffects, setPlayingEffects] = useState<string[]>([])
+  const [loopingEffects, setLoopingEffects] = useState<string[]>([])
+  const [effectProgress, setEffectProgress] = useState<Record<string, number>>(
+    {},
+  )
+  const [view, setView] = useState<DashboardView>('home')
   const [holding, setHolding] = useState('')
-  const audioRef = useRef(null)
-  const effectsRef = useRef(new Map())
-  const fadingRef = useRef(new Set())
-  const audioContextRef = useRef(null)
-  const audioNodesRef = useRef(new WeakMap())
-  const holdTimer = useRef(null)
-  const heldLabel = useRef(null)
+  const audioRef = useRef<NarrationAudio | null>(null)
+  const effectsRef = useRef(new Map<string, HTMLAudioElement>())
+  const fadingRef = useRef(new Set<FadingEffect>())
+  const audioContextRef = useRef<AudioContext | null>(null)
+  const audioNodesRef = useRef(
+    new WeakMap<HTMLAudioElement, AudioNodes>(),
+  )
+  const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const heldLabel = useRef<string | null>(null)
   const suppressClick = useRef(false)
 
   function stopNarration() {
     const audio = audioRef.current
     audioRef.current = null
     if (audio) {
-      if (audio.element) {
+      if ('element' in audio) {
         audio.element.onended = null
         audio.element.pause()
         audio.element.currentTime = 0
@@ -72,7 +121,7 @@ function App({ multiplayer = null }) {
       }
     }
   }
-  function stopEffect(label, fade = false) {
+  function stopEffect(label: string, fade = false) {
     const element = effectsRef.current.get(label)
     if (!element) return
     effectsRef.current.delete(label)
@@ -86,7 +135,7 @@ function App({ multiplayer = null }) {
       return
     }
     const nodes = audioNodesRef.current.get(element)
-    const fading = { element, timer: null, source: nodes?.source }
+    const fading: FadingEffect = { element, timer: 0, source: nodes?.source }
     fadingRef.current.add(fading)
     if (nodes) {
       const now = nodes.context.currentTime
@@ -117,7 +166,7 @@ function App({ multiplayer = null }) {
   }
   useEffect(
     () => () => {
-      clearTimeout(holdTimer.current)
+      if (holdTimer.current) clearTimeout(holdTimer.current)
       for (const element of effectsRef.current.values()) {
         element.onended = null
         element.pause()
@@ -133,7 +182,7 @@ function App({ multiplayer = null }) {
       audioContextRef.current = null
       const audio = audioRef.current
       if (audio) {
-        if (audio.element) {
+        if ('element' in audio) {
           audio.element.onended = null
           audio.element.pause()
         } else {
@@ -151,9 +200,9 @@ function App({ multiplayer = null }) {
   )
   useEffect(() => {
     if (!playingEffects.length) return
-    let frame
+    let frame = 0
     function updateProgress() {
-      const next = {}
+      const next: Record<string, number> = {}
       for (const [label, element] of effectsRef.current) {
         next[label] =
           Number.isFinite(element.duration) && element.duration > 0
@@ -166,10 +215,10 @@ function App({ multiplayer = null }) {
     frame = requestAnimationFrame(updateProgress)
     return () => cancelAnimationFrame(frame)
   }, [playingEffects])
-  function startHold(event, sound) {
+  function startHold(event: { button: number }, sound: string) {
     suppressClick.current = false
     if (event.button !== 0 || effectsRef.current.has(sound)) return
-    clearTimeout(holdTimer.current)
+    if (holdTimer.current) clearTimeout(holdTimer.current)
     heldLabel.current = sound
     setHolding(sound)
     holdTimer.current = setTimeout(() => {
@@ -181,19 +230,20 @@ function App({ multiplayer = null }) {
     }, 700)
   }
   function cancelHold() {
-    clearTimeout(holdTimer.current)
+    if (holdTimer.current) clearTimeout(holdTimer.current)
     heldLabel.current = null
     setHolding('')
   }
-  function clickEffect(sound) {
+  function clickEffect(sound: string) {
     if (suppressClick.current) {
       suppressClick.current = false
       return
     }
     play(sound)
   }
-  function play(label, repeat = false) {
-    const soundFile = soundFiles[label] || transitionFiles[label]
+  function play(label: string, repeat = false) {
+    const soundFile =
+      (soundFiles as Record<string, string>)[label] || transitionFiles[label]
     if (soundFile) {
       if (effectsRef.current.has(label)) {
         stopEffect(label, true)
@@ -204,9 +254,11 @@ function App({ multiplayer = null }) {
       )
       element.loop = repeat
       try {
-        const AudioContext = window.AudioContext || window.webkitAudioContext
-        if (AudioContext) {
-          const context = audioContextRef.current || new AudioContext()
+        const AudioContextConstructor =
+          window.AudioContext || window.webkitAudioContext
+        if (AudioContextConstructor) {
+          const context =
+            audioContextRef.current || new AudioContextConstructor()
           audioContextRef.current = context
           const source = context.createMediaElementSource(element)
           const gain = context.createGain()
@@ -235,11 +287,12 @@ function App({ multiplayer = null }) {
     stopNarration()
     setNotice(`Placeholder: ${label}`)
     try {
-      const AudioContext = window.AudioContext || window.webkitAudioContext
-      if (AudioContext) {
-        const ctx = new AudioContext(),
-          oscillator = ctx.createOscillator(),
-          gain = ctx.createGain()
+      const AudioContextConstructor =
+        window.AudioContext || window.webkitAudioContext
+      if (AudioContextConstructor) {
+        const ctx = new AudioContextConstructor()
+        const oscillator = ctx.createOscillator()
+        const gain = ctx.createGain()
         oscillator.frequency.value = 330
         gain.gain.setValueAtTime(0.04, ctx.currentTime)
         if (!repeat)
@@ -250,7 +303,11 @@ function App({ multiplayer = null }) {
         audioRef.current = { ctx, oscillator }
         if (!repeat) oscillator.stop(ctx.currentTime + 0.5)
         oscillator.onended = () => {
-          if (audioRef.current?.oscillator === oscillator) {
+          if (
+            audioRef.current &&
+            'oscillator' in audioRef.current &&
+            audioRef.current.oscillator === oscillator
+          ) {
             audioRef.current = null
             ctx.close()
           }
@@ -260,7 +317,7 @@ function App({ multiplayer = null }) {
       /* The visual placeholder remains available. */
     }
   }
-  function addPlayer(e) {
+  function addPlayer(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const trimmed = name.trim()
     if (
@@ -274,8 +331,15 @@ function App({ multiplayer = null }) {
     setName('')
     setModal(null)
   }
-  async function eliminatePlayer(player, status) {
+  async function eliminatePlayer(
+    player: DashboardPlayer,
+    status: 'killed' | 'banished',
+  ) {
     if (multiplayer) {
+      if (!player.id) {
+        setNotice('This player cannot be updated.')
+        return
+      }
       try {
         await multiplayer.command(
           status === 'killed' ? 'kill' : 'banish',
@@ -283,7 +347,7 @@ function App({ multiplayer = null }) {
         )
         play(`${status === 'banished' ? 'Banish' : 'Kill'} ${player.name}`)
       } catch (error) {
-        setNotice(error.message)
+        setNotice(errorMessage(error))
       }
       return
     }
@@ -338,10 +402,12 @@ function App({ multiplayer = null }) {
           </button>
           <div className="sounds-layout">
             <div className="sounds-transitions">
-              {[
-                ['Start of day', Sun, 'morning'],
-                ['Night falls', Moon, 'night'],
-              ].map(([label, Icon, color]) => (
+              {(
+                [
+                  ['Start of day', Sun, 'morning'],
+                  ['Night falls', Moon, 'night'],
+                ] satisfies Array<[string, LucideIcon, string]>
+              ).map(([label, Icon, color]) => (
                 <button
                   key={label}
                   className={`control transition-control ${color} ${playingEffects.includes(label) ? 'is-playing' : ''}`}
